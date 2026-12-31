@@ -9,7 +9,7 @@ local helper = vim.fn.fnamemodify('tests/fake-helper.py', ':p')
 local log = assert(vim.env.MEDIA_TEST_LOG)
 local old_send = api.nvim_chan_send
 api.nvim_chan_send = function(chan, drawing)
-  table.insert(submissions, drawing)
+  if drawing ~= '\027[?1049h' then table.insert(submissions, drawing) end
   return old_send(chan, drawing)
 end
 vim.notify = function(msg) table.insert(errors, msg) end
@@ -133,11 +133,20 @@ if vim.env.MEDIA_FIXTURES then
   local real = open(vim.env.MEDIA_FIXTURES .. '/sync.mkv')
   press('<Space>')
   vim.wait(150)
-  local count = #submissions
-  vim.o.columns = 52
-  api.nvim_exec_autocmds('VimResized', {})
-  wait(function() return #submissions > count end)
-  wait(function() return api.nvim_buf_get_lines(real,0,1,false)[1] == ('▀'):rep(52) end)
+  for _, dims in ipairs({ {52,18}, {80,26}, {64,22}, {80,26} }) do
+    local count = #submissions
+    vim.o.columns, vim.o.lines = dims[1], dims[2]
+    api.nvim_exec_autocmds('VimResized', {})
+    wait(function() return #submissions > count end)
+    wait(function()
+      local rows = api.nvim_buf_get_lines(real, 0, -1, false)
+      if #rows ~= dims[2] - 2 then return false end
+      for _, row in ipairs(rows) do
+        if row ~= ('▀'):rep(dims[1]) then return false end
+      end
+      return true
+    end)
+  end
   press('q')
 end
 assert(#errors == 6, vim.inspect(errors))

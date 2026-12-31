@@ -174,6 +174,8 @@ end
 local function launch(s, box, path)
   s.win = api.nvim_open_win(s.buf, true, box)
   s.term = api.nvim_open_term(s.buf, {})
+  -- The alternate screen prevents resize reflow from creating scrollback.
+  api.nvim_chan_send(s.term, '\027[?1049h')
   vim.bo[s.buf].bufhidden = 'wipe'
   controls(s)
   local job = vim.fn.jobstart({ s.config.helper }, {
