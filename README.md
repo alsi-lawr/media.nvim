@@ -27,17 +27,18 @@ the checkout at `~/.local/share/nvim/site/pack/local/start/media.nvim`.
 Restart Neovim. No Lua setup is required. After updating the plugin,
 rebuild the helper from the same checkout.
 
-On NixOS, one way to build with an existing Rust toolchain and pkg-config is
+On x86-64 Linux, the [Nix development shell](tests/terminals.md) provides
+the build tools, libmpv, Neovim and 12 terminals. From this checkout, run
 
 ```sh
-mpv_dev=$(nix build --no-link --print-out-paths 'nixpkgs#mpv-unwrapped^dev')
-export PKG_CONFIG_PATH="$mpv_dev/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+nix develop
 cargo build --locked --release
+media-term --list
+media-term alacritty
 ```
 
-If Rustup's bundled lld wrapper points to a missing Nix path, set
-`RUSTFLAGS="-C linker-features=-lld"` for that build. See the
-[engine checks](tests/engine.md) for runtime loader settings.
+The last command launches a fresh Neovim with this plugin loaded. For an
+existing toolchain outside the shell see the [engine checks](tests/engine.md).
 
 ## View a file
 

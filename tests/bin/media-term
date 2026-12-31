@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Launch a fresh terminal with a disposable profile, or probe its Neovim UI."""
+import os
+import shutil
+import subprocess as sp
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+COMMANDS = {
+    "alacritty": ["--config-file", "/dev/null", "-o", "general.ipc_socket=false", "-e"],
+    "kitty": ["--config", "NONE"],
+    "wezterm": ["-n", "--config", "check_for_updates=false", "start",
+                "--always-new-process", "--cwd", os.getcwd(), "--"],
+    "ghostty": ["--config-default-files=false", "--gtk-single-instance=false", "-e"],
+    "foot": ["-c", "/dev/null"],
+    "xfce4-terminal": ["--disable-server", "--hide-menubar", "--hide-scrollbar", "-x"],
+    "konsole": ["--separate", "--builtin-profile", "--hide-menubar", "--hide-toolbars", "-e"],
+    "xterm": ["-fa", "DejaVu Sans Mono", "-e"],
+    "st": ["-f", "DejaVu Sans Mono:pixelsize=15", "-e"],
+    "urxvt": ["-fn", "xft:DejaVu Sans Mono:pixelsize=15", "-e"],
+    "contour": ["terminal", "early-exit-threshold", "0", "working-directory", os.getcwd()],
+    "zutty": ["-e"],
+}
+EDITOR = ["nvim", "-u", "NONE", "-i", "NONE", "-n", "--cmd", "set rtp^=.", "-c", "runtime plugin/media.lua"]
+
+
+def run(name, args, home, probe=False):
+    env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home + "/.config",
+               XDG_CACHE_HOME=home + "/.cache", XDG_STATE_HOME=home + "/.state",
+               XDG_DATA_HOME=home + "/.local/share", LANG="C.UTF-8")
+    for key in ("NVIM", "WEZTERM_UNIX_SOCKET", "KITTY_LISTEN_ON", "XDG_CONFIG_DIRS"):
+        env.pop(key, None)
+    command = [name, *COMMANDS[name], *args]
+    if "DISPLAY" in env and "XAUTHORITY" not in env:
+        env["XAUTHORITY"] = str(Path.home() / ".Xauthority")
+    if probe:
+        env.pop("WAYLAND_SOCKET", None)
+        env.pop("WAYLAND_DISPLAY", None)
+        env.update(XDG_RUNTIME_DIR=home, LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe",
+                   GDK_BACKEND="x11", QT_QPA_PLATFORM="xcb", XDG_SESSION_TYPE="x11",
+                   LP_NUM_THREADS="2", MEDIA_PROBE=home + "/probe")
+    if name == "foot" and not env.get("WAYLAND_DISPLAY"):
+        env["XDG_RUNTIME_DIR"] = home
+        command = ["weston", "--backend=x11", "--renderer=pixman", "--shell=kiosk",
+                   "--no-config", "--socket=wl", "--", *command]
+    command = ["dbus-run-session", "--", *command]
+    if probe:
+        command = ["xvfb-run", "-a", "-w", "0.5", "-s", "-screen 0 1280x800x24",
+                   "timeout", "-k", "2", "15", *command]
+        with open(Path(home) / "log", "wb") as log:
+            return sp.run(command, env=env, stdout=log, stderr=sp.STDOUT)
+    return sp.run(command, env=env)
+
+
+def check():
+    # A running executable alone doesn't establish that a TUI can start.
+    probe = """lua vim.defer_fn(function()
+      if vim.fn.exists(':Media') == 2 then
+        vim.fn.writefile({vim.o.columns .. 'x' .. vim.o.lines}, vim.env.MEDIA_PROBE)
+      end
+      vim.cmd('qa!')
+    end, 450)"""
+    failures = 0
+    for name in COMMANDS:
+        with TemporaryDirectory(prefix="mt-") as home:
+            result = run(name, [*EDITOR, "-c", probe], home, probe=True)
+            path = Path(home) / "probe"
+            ok = result.returncode == 0 and path.exists()
+            print(name, path.read_text().strip() if ok else "FAILED", flush=True)
+            if not ok:
+                print((Path(home) / "log").read_text(errors="replace"), file=sys.stderr)
+            failures += not ok
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    arg = sys.argv[1] if len(sys.argv) > 1 else "--list"
+    if arg == "--list":
+        for terminal in COMMANDS:
+            print(terminal, shutil.which(terminal) or "missing")
+    elif arg == "--check":
+        sys.exit(check())
+    elif arg in COMMANDS:
+        with TemporaryDirectory(prefix="mt-") as home:
+            sys.exit(run(arg, sys.argv[2:] or EDITOR, home).returncode)
+    else:
+        sys.exit("Usage: media-term [--list | --check | TERMINAL [PROGRAM ARGS...]]")
