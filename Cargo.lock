@@ -28,7 +28,7 @@ checksum = "edb32cabe7176b7d270b0dca6ff418b75187ae8d3854423e3d06fbff376841e4"
 
 [[package]]
 name = "media-nvim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "libc",
