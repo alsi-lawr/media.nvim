@@ -15,7 +15,7 @@ valid at any time. A malformed command exits with an error.
 | stop | | Stop audio and exit. Stdin EOF and a closed output pipe also stop playback. |
 
 Dimensions and limits are positive 32-bit integers. The helper defaults
-to 1 video decoder worker, 18 presentations per second and 1,920 cells.
+to 1 video decoder worker, 30 presentations per second and 1,920 cells.
 Higher requests clamp at 4, 30 and 4,096 respectively. Increase generation
 on every seek or resize. Older or equal generations for these commands
 are ignored. Sequence numbers increase across generations, starting at 1.

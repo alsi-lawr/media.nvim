@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const MAX_INPUT: usize = 16384;
-const DEFAULT_FPS: u32 = 18;
+const DEFAULT_FPS: u32 = 30;
 const MAX_FPS: u32 = 30;
 type Result<T> = std::result::Result<T, String>;
 

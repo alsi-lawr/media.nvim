@@ -85,7 +85,7 @@ class Bridge(unittest.TestCase):
 
     def test_backpressure(self):
         ready = self.start()
-        self.assertEqual((ready['fps'], ready['workers'], ready['cells']), (18,1,1920))
+        self.assertEqual((ready['fps'], ready['workers'], ready['cells']), (30,1,1920))
         self.assertEqual((ready['renderer'],ready['hwdec'],ready['audio']),('sw','no','null'))
         self.wait('frame',generation=1,seq=1)
         time.sleep(.4)
