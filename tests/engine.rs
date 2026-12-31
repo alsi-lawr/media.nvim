@@ -1,4 +1,4 @@
-use media_nvim::engine::{DEFAULT_WORKERS, Engine, Event, Frame, Size};
+use media_nvim::engine::{DEFAULT_WORKERS, Decoder, Engine, Event, Frame, Size};
 use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -42,7 +42,14 @@ fn frame(engine: &mut Engine) -> Frame {
 
 fn open(file: &str) -> (Engine, Frame) {
     let start = Instant::now();
-    let mut engine = Engine::open(&path(file), size(), DEFAULT_WORKERS, true).unwrap();
+    let mut engine = Engine::open(
+        &path(file),
+        size(),
+        DEFAULT_WORKERS,
+        Decoder::Software,
+        true,
+    )
+    .unwrap();
     let first = frame(&mut engine);
     eprintln!(
         "{file} first frame {:?}, hwdec {:?}, workers {:?}, audio {:?}, vo {:?}",
@@ -74,7 +81,7 @@ fn bounds() {
     assert!(Size::new(0, 1).is_err());
     assert!(Size::new(usize::MAX, 1).is_err());
     for workers in [0, 5] {
-        assert!(Engine::open("unused".as_ref(), size(), workers, true).is_err());
+        assert!(Engine::open("unused".as_ref(), size(), workers, Decoder::Software, true).is_err());
     }
 }
 
@@ -184,7 +191,8 @@ fn audio() {
 #[test]
 #[ignore]
 fn corrupt() {
-    let mut engine = Engine::open(&path("corrupt.mp4"), size(), 2, true).unwrap();
+    let mut engine =
+        Engine::open(&path("corrupt.mp4"), size(), 2, Decoder::Software, true).unwrap();
     let start = Instant::now();
     while engine.poll().is_ok() {
         assert!(start.elapsed() < Duration::from_secs(3));

@@ -7,7 +7,7 @@ valid at any time. A malformed command exits with an error.
 
 | op | Extra fields | Meaning |
 |---|---|---|
-| open | path, cols, rows, optional workers, fps, cells | Absolute local regular file and requested viewport. Initial generation 1. |
+| open | path, cols, rows, optional workers, fps, cells, hwdec | Absolute local regular file and requested viewport. Initial generation 1. |
 | pause | | Toggle playback. |
 | seek | seconds, generation | Nonzero signed 32-bit relative offset. Rapid requests accumulate while a seek is in progress. |
 | resize | cols, rows, generation | Fit to a new viewport, including when paused. |
@@ -26,10 +26,19 @@ Accumulate fragments and split coalesced lines. JSON records include
 
 | event | Fields |
 |---|---|
-| ready | generation, cols, rows, workers, fps, cells, hwdec, renderer, still, audio |
-| state | generation, cols, rows, paused, ended, seeking |
+| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio |
+| state | generation, cols, rows, paused, ended, seeking, hwdec |
 | end | generation. Media ended and remains open for seeking. |
 | error | message. A partial frame or broken pipe may instead end with a nonzero exit and stderr diagnostic. |
+
+The optional `open.hwdec` boolean defaults to false. Omit the field when
+disabled for compatibility with older v1 helpers. A true request selects
+`auto-copy` so a hardware decoder can deliver frames to the software
+renderer. `ready.hwdec_requested` reports `no` or `auto-copy`. The separate
+`hwdec` field samples libmpv's `hwdec-current`. A null value means unknown,
+`no` means software, and a backend name identifies the selected decoder.
+The helper refreshes this reading in state events about once per second
+while video plays, including when credit is withheld.
 
 Frame lines are `F <generation> <seq>\t<drawing>\n` with literal spaces,
 tab and LF. Only the drawing goes to the virtual terminal. Discard a

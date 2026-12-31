@@ -86,6 +86,7 @@ class Bridge(unittest.TestCase):
     def test_backpressure(self):
         ready = self.start()
         self.assertEqual((ready['fps'], ready['workers'], ready['cells']), (30,1,1920))
+        self.assertEqual(ready['hwdec_requested'], 'no')
         self.assertEqual((ready['renderer'],ready['hwdec'],ready['audio']),('sw','no','null'))
         self.wait('frame',generation=1,seq=1)
         time.sleep(.4)
@@ -114,6 +115,42 @@ class Bridge(unittest.TestCase):
         stats = self.stop()
         self.assertEqual(stats['frames'],3)
         self.assertGreater(stats['replaced'],3)
+
+    def test_hwdec_fallback(self):
+        # FFV1 has no hardware decoder. Keep presenting and accepting controls.
+        ready = self.start(hwdec=True)
+        self.assertEqual(ready['hwdec_requested'], 'auto-copy')
+        self.assertEqual(ready['renderer'], 'sw')
+        self.wait('frame', generation=1)
+        self.wait('state', hwdec='no', paused=False)  # playback sample after ready
+        self.send('pause')
+        self.wait('state', paused=True)
+        self.send('seek', generation=2, seconds=1)
+        self.wait('state', generation=2, seeking=False, hwdec='no')
+        self.send('resize', generation=3, cols=40, rows=12)
+        self.send('credit', generation=1, seq=1)
+        frame = self.wait('frame', generation=3, seq=2)
+        self.assertEqual(frame['data'].count('▀'.encode()), 480)
+        self.send('pause')
+        self.wait('state', paused=False, hwdec='no')
+        self.stop()
+
+    def test_hwdec_h264(self):
+        # Device support is optional. Exercise playback in either mode.
+        ready = self.start('silent.mp4', hwdec=True)
+        self.assertEqual(ready['hwdec_requested'], 'auto-copy')
+        self.assertEqual(ready['renderer'], 'sw')
+        self.wait('frame', generation=1)
+        self.send('pause')
+        paused = self.wait('state', paused=True)
+        self.assertIn('hwdec', paused)
+        self.send('seek', generation=2, seconds=1)
+        self.wait('state', generation=2, seeking=False)
+        self.send('credit', generation=1, seq=1)
+        self.wait('frame', generation=2, seq=2)
+        self.send('pause')
+        self.wait('state', paused=False)
+        self.stop()
 
     def test_limits_and_eof(self):
         ready = self.start(workers=100,fps=120,cells=99999)
@@ -164,7 +201,8 @@ class Bridge(unittest.TestCase):
         paths = ['relative','https://example.invalid/a.mp4','/dev/null',str(fixtures)]
         paths.extend(str(fixtures/p) for p in ['missing','corrupt.mp4','local.m3u','disguised.mp4'])
         lines = [control('open',path=p,cols=80,rows=24) for p in paths]
-        for bad in [dict(workers=0),dict(cells=0),dict(fps=0),dict(fps=-1),dict(fps=.5)]:
+        lines += [control('open',path=p,cols=80,rows=24,hwdec=True) for p in paths]
+        for bad in [dict(workers=0),dict(cells=0),dict(fps=0),dict(fps=-1),dict(fps=.5),dict(hwdec=1),dict(hwdec='auto'),dict(hwdec=None)]:
             lines.append(control('open',path=str(fixtures/'silent.mp4'),cols=80,rows=24,**bad))
         lines.extend([b'bad\n',b'x'*16385+b'\n',b'{"op":"stop","v":2}\n',control('bogus')])
         for line in lines:

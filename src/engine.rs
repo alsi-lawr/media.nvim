@@ -12,6 +12,22 @@ use std::time::Instant;
 
 pub const DEFAULT_WORKERS: u8 = 1;
 pub const MAX_WORKERS: u8 = 4;
+
+#[derive(Clone, Copy)]
+pub enum Decoder {
+    Software,
+    AutoCopy,
+}
+
+impl Decoder {
+    pub fn option(self) -> &'static str {
+        match self {
+            Self::Software => "no",
+            Self::AutoCopy => "auto-copy",
+        }
+    }
+}
+
 type Result<T> = std::result::Result<T, String>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,7 +98,7 @@ impl Drop for Client {
 }
 
 impl Client {
-    fn new(workers: u8, null_audio: bool) -> Result<Self> {
+    fn new(workers: u8, decoder: Decoder, null_audio: bool) -> Result<Self> {
         if !(1..=MAX_WORKERS).contains(&workers) {
             return Err("invalid decoder worker count".into());
         }
@@ -122,7 +138,8 @@ impl Client {
             ("demuxer-max-bytes", "8MiB"),
             ("demuxer-max-back-bytes", "2MiB"),
             ("vo", "libmpv"),
-            ("hwdec", "no"),
+            // The SW render API needs CPU-readable frames, even with GPU decoding.
+            ("hwdec", decoder.option()),
             ("vd-lavc-threads", &workers.to_string()),
             ("ad-lavc-threads", "1"),
             ("zimg-threads", "1"),
@@ -327,7 +344,13 @@ impl Drop for Engine {
 }
 
 impl Engine {
-    pub fn open(path: &Path, size: Size, workers: u8, null_audio: bool) -> Result<Self> {
+    pub fn open(
+        path: &Path,
+        size: Size,
+        workers: u8,
+        decoder: Decoder,
+        null_audio: bool,
+    ) -> Result<Self> {
         if !path.is_absolute() || !path.is_file() {
             return Err("expected an absolute local regular file".into());
         }
@@ -340,7 +363,7 @@ impl Engine {
             return Err("not a regular file".into());
         }
         let input = format!("fd://{}", file.as_raw_fd());
-        let client = Client::new(workers, null_audio)?;
+        let client = Client::new(workers, decoder, null_audio)?;
         let renderer = Renderer::new(&client)?;
         let shared = Arc::new(Mutex::new(Output {
             size,

@@ -1,5 +1,5 @@
 use media_nvim::cells::{DEFAULT_CELLS, MAX_CELLS, Surface, Viewport};
-use media_nvim::engine::{DEFAULT_WORKERS, Engine, Event, MAX_WORKERS, Size};
+use media_nvim::engine::{DEFAULT_WORKERS, Decoder, Engine, Event, MAX_WORKERS, Size};
 use serde::Deserialize;
 use serde_json::json;
 use std::io;
@@ -26,6 +26,8 @@ enum Command {
         cols: u32,
         rows: u32,
         workers: Option<u32>,
+        #[serde(default)]
+        hwdec: bool,
         fps: Option<u32>,
         cells: Option<u32>,
     },
@@ -56,6 +58,8 @@ struct Session {
     cells: usize,
     fps: u32,
     workers: u8,
+    decoder: Decoder,
+    next_decoder_check: Instant,
     ready: bool,
     announce: bool,
     paused: bool,
@@ -80,6 +84,7 @@ impl Session {
             cols,
             rows,
             workers,
+            hwdec,
             fps,
             cells,
         } = command
@@ -95,10 +100,16 @@ impl Session {
         }
         let cells = (cells.unwrap_or(DEFAULT_CELLS as u32) as usize).min(MAX_CELLS);
         let view = Viewport::fit(cols, rows, cells)?;
+        let decoder = if hwdec {
+            Decoder::AutoCopy
+        } else {
+            Decoder::Software
+        };
         let engine = Engine::open(
             &path,
             size(view)?,
             workers,
+            decoder,
             std::env::var_os("MEDIA_NVIM_NULL_AUDIO").is_some(),
         )?;
         Ok(Self {
@@ -107,6 +118,8 @@ impl Session {
             cells,
             fps,
             workers,
+            decoder,
+            next_decoder_check: Instant::now(),
             ready: false,
             announce: false,
             paused: false,
@@ -214,18 +227,26 @@ impl Session {
             return Ok(None);
         }
         if std::mem::take(&mut self.announce) {
-            return Ok(Some(json!({
-                "v":1,"event":"ready","generation":self.generation,
-                "cols":self.view.columns(),"rows":self.view.rows(),"workers":self.workers,
-                "fps":self.fps,"cells":self.cells,"hwdec":self.engine.property(c"hwdec-current"),
-                "renderer":"sw","still":self.still,"audio":self.engine.property(c"current-ao"),
-            }).to_string()));
+            return Ok(Some(
+                json!({
+                    "v":1,"event":"ready","generation":self.generation,
+                    "cols":self.view.columns(),"rows":self.view.rows(),"workers":self.workers,
+                    "fps":self.fps,"cells":self.cells,"hwdec_requested":self.decoder.option(),
+                    "hwdec":self.engine.property(c"hwdec-current"),
+                    "renderer":"sw","still":self.still,"audio":self.engine.property(c"current-ao"),
+                })
+                .to_string(),
+            ));
         }
-        if std::mem::take(&mut self.state) {
+        // A backend selected at startup can fall back during playback.
+        let recheck = !self.still && !self.paused && Instant::now() >= self.next_decoder_check;
+        if std::mem::take(&mut self.state) || recheck {
+            self.next_decoder_check = Instant::now() + Duration::from_secs(1);
             return Ok(Some(
                 json!({"v":1,"event":"state","generation":self.generation,
                 "cols":self.view.columns(),"rows":self.view.rows(),"paused":self.paused,
-                "ended":self.ended,"seeking":self.seeking})
+                "ended":self.ended,"seeking":self.seeking,
+                "hwdec":self.engine.property(c"hwdec-current")})
                 .to_string(),
             ));
         }

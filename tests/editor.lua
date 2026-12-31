@@ -41,16 +41,18 @@ end
 vim.fn.writefile({}, log)
 api.nvim_buf_set_lines(source, 0, -1, false, { 'preserve me' })
 local original = vim.fn.maparg('q', 'n')
-for _, invalid in ipairs({ { fps = 0 }, { workers = 1.5 }, { cells = -1 }, { bogus = 3 }, { fps = '10' } }) do
+for _, invalid in ipairs({ { fps = 0 }, { workers = 1.5 }, { cells = -1 }, { bogus = 3 }, { fps = '10' }, { hwdec = 'auto' }, { hwdec = 1 } }) do
   assert(not pcall(media.setup, invalid))
 end
 
-media.setup({ helper = helper, workers = 999, fps = 999, cells = 99999 })
+media.setup({ helper = helper, hwdec = true, workers = 999, fps = 999, cells = 99999 })
 local path = './with space % #.jpg'
 vim.cmd('Media ' .. vim.fn.fnameescape(path))
 local viewer = api.nvim_get_current_buf()
 wait(function() return #controls() >= 2 end)
 local first = controls()[1]
+assert(first.hwdec == true)
+assert(vim.b[viewer].media_hwdec == 'unknown')
 assert(first.path == vim.fn.fnamemodify(path, ':p'))
 assert(first.workers == 4 and first.fps == 30 and first.cells == 4096)
 assert(vim.fn.maparg('q', 'n', false, true).buffer == 1)
@@ -83,7 +85,7 @@ assert(api.nvim_buf_get_lines(source,0,1,false)[1] == 'preserve me')
 media.setup({ helper = helper })
 local previous, hung = open('hang')
 for _, request in ipairs(controls()) do
-  if request.pid == hung and request.op == 'open' then assert(request.fps == 30) end
+  if request.pid == hung and request.op == 'open' then assert(request.fps == 30 and request.hwdec == nil) end
 end
 local current, replacement = open('replacement')
 done(hung)
@@ -129,8 +131,10 @@ vim.fn.chansend = saved_send
 assert(not api.nvim_buf_is_valid(failed) and errors[#errors]:find('failed to send open'))
 
 if vim.env.MEDIA_FIXTURES then
-  media.setup({ helper = vim.env.MEDIA_HELPER })
+  media.setup({ helper = vim.env.MEDIA_HELPER, hwdec = true })
   local real = open(vim.env.MEDIA_FIXTURES .. '/sync.mkv')
+  assert(vim.b[real].media_hwdec_requested == 'auto-copy')
+  assert(vim.b[real].media_hwdec == 'no')
   press('<Space>')
   vim.wait(150)
   for _, dims in ipairs({ {52,18}, {80,26}, {64,22}, {80,26} }) do

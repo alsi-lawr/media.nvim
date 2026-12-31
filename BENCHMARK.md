@@ -86,7 +86,7 @@ showed all nine longer flashes starting at the same source timestamps.
   also reported llvmpipe, LLVM 23.1.7, Mesa 26.3.3. All runs set
   `LP_NUM_THREADS=2`. Capped runs additionally forced software GL.
   Neovim used its terminal UI. The helper reported `hwdec=no` and
-  `renderer=sw`. A hardware GPU comparison was unavailable.
+  `renderer=sw`. Hardware-accelerated terminal drawing was unavailable.
 - The complete playback sequence produced 261 libmpv render updates per
   run, including repaints. At 30 fps, the helper produced 257 drawings,
   replacing one or two unconsumed surfaces. At 15 fps, it produced 133
@@ -109,10 +109,47 @@ showed all nine longer flashes starting at the same source timestamps.
   Only one drawing may await credit and one latest surface may wait for
   conversion.
 
-The largest measured playback was 80×24 cells at 30 fps. There was no
+The software matrix above used 80×24 cells at 30 fps or less. There was no
 test on a physical low-end machine. CPU time quotas do not simulate slower
-cores, different memory bandwidth or a different display stack. Results
-for larger viewports, heavier codecs and other terminals remain unknown.
+cores, different memory bandwidth or a different display stack.
+
+## Optional hardware decoding
+
+A separate test on the same host used a 12-second moving landscape
+(3840×2160, 30 fps, 8-bit H.264 4:2:0, silent). Alacritty ran at 3840×2160
+on Xvfb with llvmpipe and two GL workers. Neovim displayed 120×34 cells
+with a 4096-cell budget, one decoder worker and a 30 fps limit. Each run
+opened the same video after a JPEG, paused at 4.15 seconds, resumed 920 ms
+later and closed at 10.2 seconds. With [hardware decoding](README.md#optional-hardware-video-decoding)
+enabled, libmpv reported `nvdec-copy` throughout playback on a GeForce
+RTX 5080 (driver 621.73.07). Software runs reported `no`. The renderer
+remained `sw` in every run.
+
+| CPU quota | Active decoder | Helper CPU s | Scope CPU s | Scope MiB | Submitted/s | Screen changes/s |
+|---|---|---:|---:|---:|---:|---:|
+| uncapped | software | 1.09 | 6.518 | 218.1 | 30.0 | 26.0 |
+| uncapped | nvdec-copy | 0.45 | 5.910 | 280.1 | 29.7 | 25.7 |
+| 50% | software | 0.59 | 1.502 | 227.8 | 8.7 | 4.0 |
+| 50% | nvdec-copy | 0.43 | 1.504 | 289.2 | 18.7 | 4.7 |
+
+Each row covers seconds 1–4 after pressing Enter. Helper CPU time includes
+user and system time from `/proc`. Scope totals include Alacritty, Neovim
+and the helper, with membership and `cpu.max` verified as above. Memory
+is the scope's `memory.current` at the end of the interval. Xvfb and the
+screen recorder ran outside the scope. Submitted counts virtual terminal
+writes. For screen changes, a 30 fps X11 capture sampled the viewer area
+at 120×68. A change counted when more than 20 samples differed by over
+16 luma levels on an 8-bit scale. This estimate can miss subtle motion
+and updates between captures. It uses a different method from the frame
+IDs in the smaller test.
+
+Uncapped, hardware decoding saved 59% of helper CPU time and 9% across
+the scope, with similar visible motion and about 62 MiB more scope memory.
+Under the half-CPU quota, submissions more than doubled but the screen
+still changed fewer than five times per second. Copying frames back and
+drawing the terminal still cost CPU time. These single runs measure one
+GPU and clip. The FFV1 fixture fell back to software with the option on,
+as did the H.264 clip when hardware drivers were hidden from the helper.
 
 ## Reproduce
 

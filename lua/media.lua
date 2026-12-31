@@ -2,7 +2,7 @@ local api = vim.api
 local M = {}
 local active
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
-local defaults = { helper = root .. '/target/release/media-nvim', workers = 1, fps = 30, cells = 1920 }
+local defaults = { helper = root .. '/target/release/media-nvim', workers = 1, fps = 30, cells = 1920, hwdec = false }
 local maxima = { workers = 4, fps = 30, cells = 4096 }
 local config = defaults
 
@@ -10,7 +10,10 @@ function M.setup(options)
   assert(type(options) == 'table', 'media.setup expects a table')
   local next_config = vim.deepcopy(defaults)
   for name, value in pairs(options) do
-    if name == 'helper' then
+    if name == 'hwdec' then
+      assert(type(value) == 'boolean', 'media.hwdec must be a boolean')
+      next_config.hwdec = value
+    elseif name == 'helper' then
       assert(type(value) == 'string' and value ~= '', 'media.helper must be a path')
       next_config.helper = value
     else
@@ -118,6 +121,14 @@ local function record(s, line)
   if not ok or type(data) ~= 'table' or data.v ~= 1 then
     return close(s, 'invalid or incompatible helper protocol')
   end
+  if (data.event == 'ready' or data.event == 'state') and owns_window(s) then
+    if data.event == 'ready' then
+      vim.b[s.buf].media_hwdec_requested = data.hwdec_requested or 'unknown'
+    end
+    if data.hwdec ~= nil or data.event == 'ready' then
+      vim.b[s.buf].media_hwdec = type(data.hwdec) == 'string' and data.hwdec or 'unknown'
+    end
+  end
   if data.event == 'error' then
     close(s, tostring(data.message))
   elseif data.event == 'ready' and not s.ready and data.generation == 1 then
@@ -195,6 +206,8 @@ local function launch(s, box, path)
   send(s, {
     op = 'open', path = path, cols = s.cols, rows = s.rows,
     workers = s.config.workers, fps = s.config.fps, cells = s.config.cells,
+    -- Older v1 helpers reject unknown fields. Only send the opt-in.
+    hwdec = s.config.hwdec or nil,
   })
   return s.buf
 end

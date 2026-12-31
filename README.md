@@ -1,7 +1,7 @@
 # media.nvim
 
 Open a local photo or video in a floating Neovim window. A Rust helper
-uses system libmpv for software decoding, playback timing and audio.
+uses system libmpv for decoding, playback timing and audio.
 Neovim displays colour half-blocks in a virtual terminal. There is no
 external player window and no runtime dependency on a player CLI.
 
@@ -81,6 +81,34 @@ frame. These limits govern presentation and decoder workers. The
 terminal may still use its own graphics acceleration. There is no hard
 CPU quota in normal use.
 
+## Optional hardware video decoding
+
+Software decoding is the default. To let libmpv try a compatible hardware
+decoder, include this setting in your setup call and open the video again.
+
+```lua
+require('media').setup({ hwdec = true })
+```
+
+Only booleans are accepted. Set `hwdec = false` to turn it off. When
+enabled, libmpv uses `auto-copy` mode and can fall back when a device,
+driver or codec is unavailable. Hardware decoding still copies frames
+back to system memory for the software renderer. Scaling, cell conversion
+and terminal drawing still take CPU time. The decoder worker setting
+controls software decoding, including fallback.
+
+With the viewer focused, inspect the request and the latest active decoder.
+
+```vim
+:echo b:media_hwdec_requested b:media_hwdec
+```
+
+For example, `auto-copy nvdec-copy` indicates active NVIDIA hardware
+decoding. `auto-copy no` means software fallback. An unavailable reading
+appears as `unknown`. The helper samples the active backend during playback,
+so check again after the first second. See the [4K comparison](BENCHMARK.md#optional-hardware-decoding)
+for CPU cost and visible delivery on one system.
+
 ## Limits and verification
 
 - Each cell shows two colours from a 64-colour palette. An 80×24 window
@@ -94,6 +122,6 @@ CPU quota in normal use.
 - The helper decodes source frames even at small display sizes. Large or
   demanding inputs can exceed the resources of a slower computer.
   [Benchmark results](BENCHMARK.md) cover a generated 640×360 clip and
-  two terminals under shared CPU quotas.
+  two terminals under shared CPU quotas, plus a separate 4K decode test.
 - The [protocol](tests/protocol.md), [renderer](tests/pattern.md) and
   [editor](tests/editor.md) checks can run separately.
