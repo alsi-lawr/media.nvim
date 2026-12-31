@@ -97,6 +97,9 @@ impl Client {
             // Zero delegates the thread count to the video decoder.
             ("vd-lavc-threads", &workers.unwrap_or(0).to_string()),
             ("ad-lavc-threads", "1"),
+            // Limit the player's software gain. Leave the output device untouched.
+            ("volume", "100"),
+            ("volume-max", "100"),
             ("zimg-threads", "1"),
             ("zimg-dither", "no"),
             ("background", "color"),
@@ -165,6 +168,10 @@ impl Client {
 
     pub(super) fn pause(&self, paused: bool) -> Result<()> {
         self.command(&["set", "pause", if paused { "yes" } else { "no" }])
+    }
+
+    pub(super) fn adjust_volume(&self, delta: i8) -> Result<()> {
+        self.command(&["add", "volume", &delta.to_string()])
     }
 
     pub(super) fn loop_file(&self, enabled: bool) -> Result<()> {

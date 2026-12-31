@@ -21,7 +21,7 @@ function M.cancel()
 end
 
 local function intercept(event)
-  -- This buffer remains behind the viewer, even if the helper never starts.
+  -- Keep the source protected even if the helper never starts.
   -- readonly alone does not block :write!.
   local buf = event.buf
   local options = vim.bo[buf]
@@ -67,18 +67,15 @@ function M.setup(config)
     group = group,
     callback = function(event)
       local buf = event.buf
-      if not vim.b[buf].media_source then return end
+      if not vim.b[buf].media_source or vim.b[buf].media_restoring then return end
       local path = api.nvim_buf_get_name(buf)
       local win = api.nvim_get_current_win()
-      local replaces_viewer = playback.window() == win
       pending = event
       vim.schedule(function()
         if pending ~= event then return end
         M.cancel()
         if api.nvim_get_current_win() ~= win or api.nvim_get_current_buf() ~= buf then return end
         if not vim.b[buf].media_source or vim.bo[buf].modified or local_file(buf) ~= path then return end
-        -- :edit from the viewer replaces its terminal in the old float.
-        if replaces_viewer then api.nvim_win_close(win, false) end
         playback.open(path, config)
       end)
     end,

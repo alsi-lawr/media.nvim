@@ -42,7 +42,7 @@ local function visible(timeline)
     return vim.bo.buftype == 'terminal' and vim.tbl_count(jobs) == 1
       and table.concat(api.nvim_buf_get_lines(0, 0, -1, false)):find('▀', 1, true)
   end)
-  assert(#api.nvim_list_wins() == (timeline and 3 or 2))
+  assert(#api.nvim_list_wins() == (timeline and 2 or 1))
 end
 
 local function stopped()
@@ -72,11 +72,8 @@ local video_bytes = bytes(video)
 
 local function test()
   visible()
-  local width = api.nvim_win_get_width(0)
-  press('k')
-  assert(vim.b.media_zoom == 0.9 and api.nvim_win_get_width(0) < width)
-  press('j')
-  assert(vim.b.media_zoom == 1 and api.nvim_win_get_width(0) == width)
+  press('jk')
+  assert(vim.b.media_volume == 100)
   press('hl<Left><Right>')
   assert(#steps == 0)
   press('q')

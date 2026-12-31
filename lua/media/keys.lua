@@ -5,8 +5,8 @@ local defaults = {
   pause = '<Space>',
   seek_back = { 'h', '<Left>' },
   seek_forward = { 'l', '<Right>' },
-  zoom_in = 'j',
-  zoom_out = 'k',
+  volume_down = 'j',
+  volume_up = 'k',
   loop = 'L',
   click = 'left',
   scrub = 'left',
@@ -77,7 +77,8 @@ function M.apply_mouse(view, buttons, actions)
         local mouse = vim.fn.getmousepos()
         if event == 'Mouse' then
           last, clicked = nil, false
-          if button.click and mouse.winid == view.win then
+          local on_bar = view.timeline and view.timeline:fraction(mouse, false)
+          if button.click and not on_bar and mouse.winid == view.win then
             clicked = true
             actions.pause()
           end

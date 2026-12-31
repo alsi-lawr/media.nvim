@@ -54,9 +54,15 @@ for _, invalid in ipairs({
 end
 
 media.setup({ helper = helper, hwdec = true, workers = 999, fps = 999, cells = 99999 })
+local original_win = api.nvim_get_current_win()
+vim.o.hidden = false
+vim.wo.number = true
 local path = './with space % #.jpg'
 vim.cmd('Media ' .. vim.fn.fnameescape(path))
 local viewer = api.nvim_get_current_buf()
+assert(api.nvim_get_current_win() == original_win and #vim.fn.win_findbuf(source) == 0)
+assert(vim.bo[source].modified and not vim.wo.number)
+vim.o.hidden = true
 wait(function() return #controls() >= 2 end)
 local first = controls()[1]
 assert(first.hwdec == true)
@@ -89,6 +95,8 @@ done(first.pid)
 assert(not api.nvim_buf_is_valid(viewer))
 assert(api.nvim_get_current_buf() == source and vim.fn.maparg('q', 'n') == original)
 assert(api.nvim_buf_get_lines(source,0,1,false)[1] == 'preserve me')
+assert(api.nvim_get_current_win() == original_win and vim.wo.number and vim.bo[source].modified)
+vim.wo.number = false
 
 media.setup({ helper = helper })
 local previous, hung = open('hang')
@@ -102,11 +110,12 @@ local win = api.nvim_get_current_win()
 api.nvim_win_set_buf(win, source)
 done(replacement)
 assert(api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == source)
-api.nvim_win_close(win,true)
+assert(#api.nvim_list_wins() == 1)
 
 local buf, pid = open('wipe')
 api.nvim_buf_delete(buf, {force = true})
 done(pid)
+vim.cmd('vnew')
 local _, closed = open('closed')
 api.nvim_win_close(0, true)
 done(closed)
@@ -153,7 +162,8 @@ if vim.env.MEDIA_FIXTURES then
     wait(function() return #submissions > count end)
     wait(function()
       local rows = api.nvim_buf_get_lines(real, 0, -1, false)
-      if #rows ~= api.nvim_win_get_height(0) or #rows ~= dims[2] - 3 then return false end
+      if #rows ~= dims[2] - 2 then return false end
+      if table.remove(rows) ~= '' then return false end
       for _, row in ipairs(rows) do
         if row ~= ('▀'):rep(dims[1]) then return false end
       end

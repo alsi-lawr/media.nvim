@@ -26,6 +26,9 @@ pub(super) enum Command {
         graphics: Option<Graphics>,
     },
     Pause,
+    Volume {
+        direction: i8,
+    },
     Loop {
         enabled: bool,
     },
@@ -88,6 +91,7 @@ pub(super) struct Session {
     next_position_check: Instant,
     startup: Startup,
     paused: bool,
+    volume: u8,
     looping: bool,
     still: bool,
     ended: bool,
@@ -163,6 +167,7 @@ impl Session {
             next_position_check: Instant::now(),
             startup: Startup::Loading,
             paused: false,
+            volume: 100,
             looping: false,
             still: false,
             ended: false,
@@ -229,6 +234,15 @@ impl Session {
             Command::Pause => {
                 self.paused = !self.paused;
                 self.engine.pause(self.paused)?;
+                self.state_pending = true;
+            }
+            Command::Volume { direction } => {
+                if !matches!(direction, -1 | 1) {
+                    return Err("invalid volume direction".into());
+                }
+                if !self.still {
+                    self.volume = self.engine.adjust_volume(direction * 5)?;
+                }
                 self.state_pending = true;
             }
             Command::Loop { enabled } => {
@@ -374,6 +388,7 @@ impl Session {
                     "graphics": true,
                     "sixel_scale": true,
                     "timeline": true,
+                    "volume": true,
                     "looping": true,
                     "renderer": "sw", "still": self.still, "audio": self.engine.audio_output(),
                 })
@@ -396,6 +411,7 @@ impl Session {
                     "v": 1, "event": "state", "generation": self.generation,
                     "cols": self.view.columns(), "rows": self.view.rows(),
                     "position": self.position(),
+                    "volume": self.volume,
                     "looping": self.looping,
                     "paused": self.paused, "ended": self.ended, "seeking": self.seeking,
                     "hwdec": self.active_decoder,

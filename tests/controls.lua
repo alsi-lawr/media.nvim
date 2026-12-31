@@ -7,15 +7,11 @@ local helper = assert(vim.env.MEDIA_HELPER)
 local host = api.nvim_get_current_win()
 local explorer
 
-local function check_layout(scale)
-  local split = vim.fn.getwininfo(host)[1]
-  local width = math.floor(split.width * scale)
-  local height = math.floor((split.height - 1) * scale)
-  local row = split.winrow - 1 + split.winbar + math.floor((split.height - 1 - height) / 2)
-  local col = split.wincol - 1 + math.floor((split.width - width) / 2)
-  assert(api.nvim_win_get_width(0) == width and api.nvim_win_get_height(0) == height)
-  assert(vim.deep_equal(api.nvim_win_get_position(0), { row, col }))
-  assert(col > api.nvim_win_get_width(explorer))
+local function check_layout()
+  assert(api.nvim_get_current_win() == host)
+  assert(vim.bo.buftype == 'terminal')
+  assert(#api.nvim_list_wins() == 3)
+  assert(api.nvim_win_get_position(host)[2] > api.nvim_win_get_width(explorer))
 end
 
 local function wait(condition)
@@ -36,7 +32,7 @@ end
 local function bar()
   vim.cmd.redraw()
   local pos = api.nvim_win_get_position(0)
-  local row = pos[1] + api.nvim_win_get_height(0) + 1
+  local row = pos[1] + api.nvim_win_get_height(0)
   local cells = {}
   for i = 1, api.nvim_win_get_width(0) do
     cells[i] = vim.fn.screenstring(row, pos[2] + i)
@@ -46,14 +42,15 @@ end
 
 local function mouse(button, action, fraction)
   local pos = api.nvim_win_get_position(0)
-  api.nvim_input_mouse(button, action, '', 0, pos[1] + api.nvim_win_get_height(0),
-    pos[2] + math.floor(api.nvim_win_get_width(0) * fraction))
+  local track = assert(bar():match('%d+:%d+ (%S+) '))
+  api.nvim_input_mouse(button, action, '', 0, pos[1] + api.nvim_win_get_height(0) - 1,
+    pos[2] + 6 + math.ceil((vim.fn.strdisplaywidth(track) - 1) * fraction))
 end
 
 local function remap()
   media.setup({ helper = helper, keys = {
     close = 'x', pause = 'p', loop = 'r', seek_back = false, seek_forward = { 'f', 'F' },
-    zoom_in = '+', zoom_out = '-', scrub = 'right', click = 'middle',
+    volume_up = '+', volume_down = '-', scrub = 'right', click = 'middle',
   } })
   assert(media.open(root .. 'sync.mkv'))
   wait(function() return vim.b.media_loop == false end)
@@ -64,9 +61,9 @@ local function remap()
     assert(vim.fn.maparg(key, 'n', false, true).buffer == 1, key)
   end
   press('pr----')
-  wait(function() return vim.b.media_zoom == 0.6 and vim.b.media_loop end)
+  wait(function() return vim.b.media_volume == 80 and vim.b.media_loop end)
   press('++++')
-  assert(vim.b.media_zoom == 1)
+  wait(function() return vim.b.media_volume == 100 and bar():find('Vol 100%%') end)
   mouse('right', 'press', 0.5)
   mouse('right', 'release', 0.5)
   later(function()
@@ -113,21 +110,17 @@ end
 
 local function paused()
   wait(function() return vim.b.media_paused end)
-  press('kkkkk')
-  assert(vim.b.media_zoom == 0.5)
-  check_layout(0.5)
+  press('jj')
+  wait(function() return vim.b.media_volume == 90 and bar():find('Vol  90%%') end)
+  press('k')
+  wait(function() return vim.b.media_volume == 95 end)
+  check_layout()
   vim.o.columns, vim.o.lines = 160, 52
   api.nvim_exec_autocmds('VimResized', {})
-  check_layout(0.5)
+  check_layout()
   wait(function() return bar():find('0:10') end)
-  press(('k'):rep(10))
-  assert(vim.b.media_zoom == 0.2)
-  check_layout(0.2)
-  press(('j'):rep(10))
-  assert(vim.b.media_zoom == 1)
-  check_layout(1)
   local rows, cols = api.nvim_win_get_height(0), api.nvim_win_get_width(0)
-  wait(function() return api.nvim_buf_get_lines(0, rows - 1, rows, false)[1] == ('▀'):rep(cols) end)
+  wait(function() return api.nvim_buf_get_lines(0, rows - 2, rows - 1, false)[1] == ('▀'):rep(cols) end)
   assert(vim.b.media_paused)
   click_video()
   later(resumed)
@@ -142,10 +135,14 @@ local function test()
   media.setup({ helper = helper, renderer = 'cell' })
   assert(media.open(root .. 'sync.mkv'))
   wait(function() return vim.b.media_loop == false and bar():find('0:10') end)
-  check_layout(1)
+  check_layout()
+  press('<C-w>h')
+  assert(api.nvim_get_current_win() == explorer)
+  press('<C-w>l')
+  check_layout()
   api.nvim_win_set_width(explorer, 26)
   later(function()
-    check_layout(1)
+    check_layout()
     assert(bar():find('0:10'))
     click_video()
     later(paused)

@@ -28,7 +28,7 @@ require('media').setup({
   keys = {
     close = 'q', pause = '<Space>', loop = 'L',
     seek_back = { 'h', '<Left>' }, seek_forward = { 'l', '<Right>' },
-    zoom_in = 'j', zoom_out = 'k', click = 'left', scrub = 'left',
+    volume_down = 'j', volume_up = 'k', click = 'left', scrub = 'left',
   },
   -- helper = '/absolute/path/to/media-nvim',
 })
@@ -43,13 +43,14 @@ The automatic viewer checks these extensions without regard to case.
 - Image extensions include PNG, JPG, JPEG, GIF, WebP, BMP and APNG
 - Video extensions include MP4, M4V, MOV, MKV, WebM, AVI, MPG, MPEG, M2TS, FLV, OGV and 3GP
 
-The automatic viewer keeps a protected buffer behind the floating window.
-New files and remote paths keep their normal handlers.
+The viewer uses the current split and hides the source buffer until you press `q`.
+Use `Ctrl-w h` and `Ctrl-w l` to move between splits. New files and remote paths
+keep their normal handlers.
 
 See [Controls](../README.md#controls) to change or disable a viewer mapping.
-Each press of `k` or `j` changes the viewer by 10 percentage points. The viewer
-stays centred. Check `b:media_zoom` for its size relative to the available area
-(0.2 to 1). Set a smaller `cells` limit to reduce terminal output on large screens.
+Set a smaller `cells` limit to reduce terminal output on large screens.
+Press `j` to lower playback volume or `k` to raise it. The level starts at 100%
+and changes in steps of 5 percentage points. Check `b:media_volume` for the level.
 Click the video to toggle playback. Check `b:media_paused` for the current state.
 Each video starts with repeat off. When you enable repeat, the progress bar shows
 `LOOP` if there is room. Check `b:media_loop` for the current setting.

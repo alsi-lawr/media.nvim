@@ -64,6 +64,14 @@ impl Engine {
         self.client.pause(paused)
     }
 
+    pub fn adjust_volume(&self, delta: i8) -> Result<u8> {
+        self.client.adjust_volume(delta)?;
+        self.property(c"volume")
+            .and_then(|s| s.parse::<f64>().ok())
+            .map(|level| level.round() as u8)
+            .ok_or_else(|| "volume unavailable".into())
+    }
+
     pub fn loop_file(&self, enabled: bool) -> Result<()> {
         self.client.loop_file(enabled)
     }

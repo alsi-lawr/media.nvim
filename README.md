@@ -8,7 +8,7 @@ An image and video viewer for Neovim.
 
 </div>
 
-Preview local images and play videos with sound in a floating window. media.nvim uses libmpv
+Preview local images and play videos with sound in Neovim. media.nvim uses libmpv
 for playback. It selects Kitty graphics, SIXEL or coloured half blocks to suit your terminal.
 
 ## Installation
@@ -58,9 +58,8 @@ If the terminal does not confirm support for a requested protocol, the viewer us
 
 ## Controls
 
-The viewer fills the window where you opened the file. Other splits stay visible.
-Press `k` to shrink the viewer or `j` to enlarge it. It keeps the same proportion
-when you resize the split or terminal.
+The viewer uses the split where you opened the file. Use Neovim’s normal window
+commands to move between splits. Press `q` to close the viewer.
 
 | Default | `keys` option | Action |
 |---|---|---|
@@ -68,7 +67,7 @@ when you resize the split or terminal.
 | Left click on video | `click` | Pause or resume |
 | `h` or `←` | `seek_back` | Seek back 1% |
 | `l` or `→` | `seek_forward` | Seek forward 1% |
-| `j` / `k` | `zoom_in` / `zoom_out` | Enlarge or shrink the viewer (20% to 100%) |
+| `j` / `k` | `volume_down` / `volume_up` | Lower or raise playback volume by 5 percentage points |
 | `L` | `loop` | Toggle repeat for this video |
 | Left mouse button | `scrub` | Click or drag the progress bar to seek |
 | `q` | `close` | Close the viewer |
@@ -81,8 +80,8 @@ Use `false` to disable a mapping. For `click` and `scrub`, use `"left"`, `"middl
 
 ```lua
 keys = {
-	zoom_in = "+",
-	zoom_out = "-",
+	volume_up = "+",
+	volume_down = "-",
 	loop = "r",
 	close = { "q", "<Esc>" },
 	scrub = "right",

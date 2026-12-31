@@ -17,6 +17,9 @@ function Timeline:draw()
 
   local left = clock(self.position) .. ' '
   local right = ' ' .. clock(self.duration) .. (self.looping and '  LOOP' or '')
+  if self.volume and width >= #left + #right + 14 then
+    right = right .. ('  Vol %3d%%'):format(self.volume)
+  end
   if width < #left + #right + 4 then left, right = '', '' end
 
   -- Leave a column at each end. Mouse coordinates start at 1.
@@ -42,14 +45,15 @@ function Timeline:update(data)
     self.position = math.min(self.duration, math.max(0, data.position))
   end
   self.looping = data.looping
+  self.volume = data.volume
   self:draw()
 end
 
-function Timeline:resize(width, height, visible)
+function Timeline:resize(box, visible)
   if not api.nvim_win_is_valid(self.win) then return end
   self.visible = visible
   api.nvim_win_set_config(self.win, {
-    relative = 'win', win = self.parent, row = height, col = 0, width = width, hide = not visible,
+    relative = 'editor', row = box.row + box.height, col = box.col, width = box.width, hide = not visible,
   })
   self:draw()
 end
@@ -68,14 +72,13 @@ function Timeline:fraction(mouse, dragging)
   return math.min(1, math.max(0, (col - self.start) / self.span))
 end
 
-function Timeline.new(parent, duration)
-  local self = setmetatable({ parent = parent, duration = duration, position = 0 }, Timeline)
-  -- Updating the video float's border clears native SIXEL frames.
+function Timeline.new(duration)
+  local self = setmetatable({ duration = duration, position = 0 }, Timeline)
+  -- Draw the bar separately so updates leave paused SIXEL frames intact.
   self.buf = api.nvim_create_buf(false, true)
   vim.bo[self.buf].bufhidden = 'wipe'
   self.win = api.nvim_open_win(self.buf, false, {
-    relative = 'win', win = parent, row = api.nvim_win_get_height(parent), col = 0,
-    width = api.nvim_win_get_width(parent), height = 1, style = 'minimal',
+    relative = 'editor', row = 0, col = 0, width = 1, height = 1, style = 'minimal',
     focusable = false, noautocmd = true, hide = true, border = 'none',
   })
   return self

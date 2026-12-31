@@ -99,7 +99,10 @@ function M.clear(area)
   if area.spec.kind == 'kitty' then
     api.nvim_ui_send(('\027_Ga=d,d=I,i=%d,q=2\027\\'):format(area.spec.id))
   else
-    local erase = {}
+    -- ECH uses the active background, which may still be the status line's.
+    local bg = api.nvim_get_hl(0, { name = 'Normal', link = false }).bg
+    local erase = { bg and ('\027[48;2;%d;%d;%dm'):format(
+      math.floor(bg / 65536), math.floor(bg / 256) % 256, bg % 256) or '\027[49m' }
     for y = area.y, math.min(vim.o.lines, area.y + area.rows) - 1 do
       erase[#erase + 1] = move(area.x, y) .. ('\027[%dX'):format(area.cols)
     end

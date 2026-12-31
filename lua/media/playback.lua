@@ -16,10 +16,6 @@ local function close(s, reason, exiting)
   if reason then report(reason) end
 end
 
-function M.window()
-  return active and active.view.win
-end
-
 function M.close()
   if active then close(active) end
 end
@@ -32,7 +28,6 @@ end
 
 local function resize(s, renderer)
   if active ~= s or not s.view:owns_window() then return end
-  if not vim.api.nvim_win_is_valid(s.view.host) then return close(s) end
   local cols, rows, spec, changed = s.view:resize(renderer)
   if not s.helper or not s.helper.ready or (not changed and s.cols == cols and s.rows == rows) then return end
   s.cols, s.rows = cols, rows
@@ -86,8 +81,10 @@ local function launch(s, path, options)
         change(s, { op = 'step', direction = direction })
       end
     end,
-    zoom = function(direction)
-      if active == s and s.view:zoom(direction) then resize(s) end
+    volume = function(direction)
+      if active == s and s.can_adjust_volume then
+        s.helper:send({ op = 'volume', direction = direction })
+      end
     end,
     loop = function()
       if active ~= s or not s.can_loop then return end
@@ -107,6 +104,7 @@ local function launch(s, path, options)
       if data.event == 'ready' then
         s.still = data.still
         s.graphics = data.graphics
+        s.can_adjust_volume = data.volume and not s.still
         s.can_loop = data.looping and not s.still
         resize(s)
         M.renderer(s.mode)

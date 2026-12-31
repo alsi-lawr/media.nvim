@@ -232,6 +232,39 @@ class Bridge(unittest.TestCase):
         self.assertEqual(final['data'].count('▀'.encode()), 40 * 12)
         self.stop()
 
+    def test_volume(self):
+        ready = self.start()
+        self.assertIs(ready['volume'], True)
+        self.assertEqual(ready['audio'], 'null')
+        self.wait('frame', generation=1, seq=1)
+        self.send('pause')
+        self.wait('state', paused=True, volume=100)
+        self.send('seekto', generation=2, fraction=.4)
+        paused = self.wait('state', paused=True, seeking=False, generation=2)
+        self.assertAlmostEqual(paused['position'], 4, delta=.05)
+
+        # Keep frame credit outstanding while changing the player's software gain.
+        for direction, count, expected in [(-1, 1, 95), (-1, 24, 0), (1, 1, 5), (1, 24, 100)]:
+            self.child.stdin.write(control('volume', direction=direction) * count)
+            state = self.wait('state', generation=2, paused=True, seeking=False, volume=expected)
+            self.assertIs(type(state['volume']), int)
+            self.assertEqual(state['position'], paused['position'])
+        self.send('credit', generation=1, seq=1)
+        self.wait('frame', generation=2, seq=2)
+        self.send('pause')
+        self.wait('state', paused=False, volume=100)
+        self.send('volume', direction=-1)
+        playing = self.wait('state', generation=2, paused=False, seeking=False, volume=95)
+        self.assertGreaterEqual(playing['position'], paused['position'])
+        self.stop()
+
+    def test_still_ignores_volume(self):
+        self.assertTrue(self.start('still.png')['still'])
+        self.wait('frame')
+        self.send('volume', direction=-1)
+        self.wait('state', generation=1, volume=100)
+        self.stop()
+
     def test_play_at_end_restarts_video(self):
         self.start('silent.mp4')
         self.wait('frame', generation=1)

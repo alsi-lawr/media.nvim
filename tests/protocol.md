@@ -11,6 +11,7 @@ valid at any time. A malformed command exits with an error.
 | pause | | Toggle playback. Restart if the video has ended. |
 | seek | seconds, generation | Nonzero signed 32-bit relative offset. Rapid requests accumulate while a seek is in progress. |
 | seekto | fraction, generation | Seek to a fraction of the duration from 0 to 1. |
+| volume | direction | Change player volume by 5 percentage points. Use -1 for down or 1 for up. |
 | loop | enabled | Set repeat for the current video. Use a boolean. |
 | resize | cols, rows, generation, optional graphics | Fit to a new viewport, including when paused. |
 | step | direction, generation | Move 1% of the duration. Use -1 for back and 1 for forward. |
@@ -31,10 +32,13 @@ Accumulate fragments and split coalesced lines. JSON records include
 
 | event | Fields |
 |---|---|
-| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio, duration, graphics, sixel_scale, looping, timeline |
-| state | generation, cols, rows, paused, ended, seeking, hwdec, position, looping |
+| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio, duration, graphics, sixel_scale, looping, timeline, volume |
+| state | generation, cols, rows, paused, ended, seeking, hwdec, position, looping, volume |
 | end | generation. Media ended and remains open for seeking. |
 | error | message. A partial frame or broken pipe may instead end with a nonzero exit and stderr diagnostic. |
+
+When `ready.volume` is true, the helper accepts volume changes for videos.
+The `state.volume` level ranges from 0 to 100 and starts at 100.
 
 The ready flags `looping` and `timeline` indicate support for `loop` and `seekto`.
 In state events, `looping` is a boolean. Playback starts with repeat off. The helper

@@ -45,11 +45,13 @@ assert(output[3]:find('\027P', 1, true) and vim.b[buf].media_renderer == 'sixel'
 assert(output[3]:find('q"1;1;500;275#', 1, true))
 
 vim.cmd('MediaRenderer auto')
+api.nvim_set_hl(0, 'Normal', { bg = 0x14161b })
 vim.cmd('MediaRenderer cell')
 local third = probes[3]
 third.reply('\027_Gi=' .. third.id .. ';OK')
 wait(cells)
 assert(vim.b[buf].media_renderer == 'cell' and #output == 4)
+assert(output[4]:find('\027[48;2;20;22;27m', 1, true))
 media.renderer('kitty')
 probes[4].timeout()
 assert(vim.b[buf].media_renderer == 'cell')
