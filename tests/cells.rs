@@ -42,6 +42,14 @@ fn odd_fit_and_padded_stride() {
 }
 
 #[test]
+fn large_display_uses_the_requested_grid() {
+    let v = Viewport::fit(400, 120, 65_536).unwrap();
+    assert_eq!((v.columns(), v.rows()), (400, 120));
+    let default = Viewport::fit(400, 120, DEFAULT_CELLS).unwrap();
+    assert_eq!((default.columns(), default.rows()), (80, 24));
+}
+
+#[test]
 fn bounded_for_oversized_and_strip_viewports() {
     assert_eq!(
         Viewport::fit(8000, 2400, DEFAULT_CELLS),
@@ -51,12 +59,16 @@ fn bounded_for_oversized_and_strip_viewports() {
     for (w, h) in [
         (1, u32::MAX),
         (u32::MAX, 1),
+        (4097, 16),
+        (31, 2049),
         (u32::MAX, u32::MAX),
         (1, 1),
         (81, 25),
     ] {
         let v = Viewport::fit(w, h, MAX_CELLS).unwrap();
         let count = v.columns() * v.rows();
+        assert!((1..=4096).contains(&v.columns()));
+        assert!((1..=2048).contains(&v.rows()));
         assert!(count <= MAX_CELLS);
         let data = [[255; 4], [170; 4]].concat().repeat(count);
         let out = v

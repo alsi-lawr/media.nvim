@@ -8,6 +8,7 @@ local defaults = {
   zoom_in = 'j',
   zoom_out = 'k',
   loop = 'L',
+  click = 'left',
   scrub = 'left',
 }
 
@@ -18,10 +19,16 @@ function M.resolve(overrides)
     assert(defaults[action], 'unknown media.keys action ' .. tostring(action))
     keys[action] = value
   end
-  local button = keys.scrub
-  assert(button == false or vim.tbl_contains({ 'left', 'middle', 'right' }, button),
-    'invalid media.keys.scrub button')
-  keys.scrub = nil
+  local mouse = {}
+  for _, action in ipairs({ 'click', 'scrub' }) do
+    local button = keys[action]
+    if button ~= false then
+      assert(vim.tbl_contains({ 'left', 'middle', 'right' }, button), 'invalid media.keys.' .. action .. ' button')
+      mouse[button] = mouse[button] or {}
+      mouse[button][action] = true
+    end
+    keys[action] = nil
+  end
 
   local bindings = {}
   for action, value in pairs(keys) do
@@ -36,16 +43,19 @@ function M.resolve(overrides)
       end
     end
   end
-  local mouse = {}
-  if button then
-    local prefix = '<' .. button:gsub('^%l', string.upper)
-    for _, event in ipairs({ 'Mouse', 'Drag', 'Release' }) do
-      local lhs = prefix .. event .. '>'
-      assert(not bindings[vim.keycode(lhs)], 'duplicate media key ' .. lhs)
-      mouse[event] = lhs
+  for button, events in pairs(mouse) do
+    local name = button:gsub('^%l', string.upper)
+    events.keys = {}
+    -- Neovim translates quick successive presses into distinct mouse keys.
+    for _, count in ipairs({ '', '2-', '3-', '4-' }) do
+      for _, event in ipairs({ 'Mouse', 'Drag', 'Release' }) do
+        local lhs = '<' .. count .. name .. event .. '>'
+        assert(not bindings[vim.keycode(lhs)], 'duplicate media key ' .. lhs)
+        events.keys[lhs] = event
+      end
     end
   end
-  return { bindings = bindings, scrub = mouse }
+  return { bindings = bindings, mouse = mouse }
 end
 
 function M.apply(buf, keys, actions)
@@ -56,6 +66,34 @@ function M.apply(buf, keys, actions)
       if other ~= code and vim.startswith(other, code) then nowait = false end
     end
     vim.keymap.set('n', binding.lhs, actions[binding.action], { buffer = buf, silent = true, nowait = nowait })
+  end
+end
+
+function M.apply_mouse(view, buttons, actions)
+  for _, button in pairs(buttons) do
+    local last, clicked
+    for key, event in pairs(button.keys) do
+      vim.keymap.set('n', key, function()
+        local mouse = vim.fn.getmousepos()
+        if event == 'Mouse' then
+          last, clicked = nil, false
+          if button.click and mouse.winid == view.win then
+            clicked = true
+            actions.pause()
+          end
+        end
+        if clicked then
+          if event == 'Release' then clicked = false end
+          return ''
+        end
+        if not button.scrub or not view.timeline or (event ~= 'Mouse' and not last) then return key end
+        local fraction = view.timeline:fraction(mouse, last ~= nil)
+        if not fraction then return key end
+        if fraction ~= last then actions.seek(fraction) end
+        if event == 'Release' then last = nil else last = fraction end
+        return ''
+      end, { buffer = view.buf, expr = true, silent = true, nowait = true })
+    end
   end
 end
 

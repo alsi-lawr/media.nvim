@@ -58,14 +58,16 @@ If the terminal does not confirm support for a requested protocol, the viewer us
 
 ## Controls
 
-These Normal mode mappings apply only in the viewer.
+The viewer fills the available space. Press `k` to shrink it or `j` to enlarge it.
+The viewer keeps the same proportion when you resize the terminal. The whole image stays visible.
 
 | Default | `keys` option | Action |
 |---|---|---|
 | `Space` | `pause` | Pause or resume |
+| Left click on video | `click` | Pause or resume |
 | `h` or `←` | `seek_back` | Seek back 1% |
 | `l` or `→` | `seek_forward` | Seek forward 1% |
-| `j` / `k` | `zoom_in` / `zoom_out` | Zoom in or out around the centre (0.5× to 4×) |
+| `j` / `k` | `zoom_in` / `zoom_out` | Enlarge or shrink the viewer (20% to 100%) |
 | `L` | `loop` | Toggle repeat for this video |
 | Left mouse button | `scrub` | Click or drag the progress bar to seek |
 | `q` | `close` | Close the viewer |
@@ -74,7 +76,7 @@ Hold a seek key to repeat it. If the duration is unknown, each step is one secon
 and the progress bar stays hidden. Use `:set mouse=a` if mouse input is off.
 
 Set `keys` in your plugin options. A key or list replaces the defaults for that action.
-Use `false` to disable a mapping. For `scrub`, use `"left"`, `"middle"`, `"right"` or `false`.
+Use `false` to disable a mapping. For `click` and `scrub`, use `"left"`, `"middle"`, `"right"` or `false`.
 
 ```lua
 keys = {

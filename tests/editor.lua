@@ -47,7 +47,7 @@ end
 
 for _, invalid in ipairs({
   { loop = true }, { keys = true }, { keys = { zoom = 'z' } }, { keys = { pause = '' } },
-  { keys = { seek_back = {} } }, { keys = { close = 'j' } }, { keys = { scrub = 'up' } },
+  { keys = { seek_back = {} } }, { keys = { close = 'j' } }, { keys = { scrub = 'up' } }, { keys = { click = true } },
   { keys = { pause = '<LeftMouse>' } },
 }) do
   assert(not pcall(media.setup, invalid))
@@ -62,7 +62,7 @@ local first = controls()[1]
 assert(first.hwdec == true)
 assert(vim.b[viewer].media_hwdec == 'unknown')
 assert(first.path == vim.fn.fnamemodify(path, ':p'))
-assert(first.workers == 4 and first.fps == 30 and first.cells == 4096)
+assert(first.workers == 4 and first.fps == 30 and first.cells == 65536)
 assert(vim.fn.maparg('q', 'n', false, true).buffer == 1)
 press('<Space>')
 vim.o.columns = 63
@@ -139,7 +139,7 @@ vim.fn.chansend = saved_send
 assert(not api.nvim_buf_is_valid(failed) and errors[#errors]:find('failed to send open'))
 
 if vim.env.MEDIA_FIXTURES then
-  media.setup({ helper = vim.env.MEDIA_HELPER, hwdec = true, keys = { scrub = false } })
+  media.setup({ helper = vim.env.MEDIA_HELPER, hwdec = true, keys = { scrub = false, click = false } })
   local real = open(vim.env.MEDIA_FIXTURES .. '/sync.mkv')
   assert(vim.fn.maparg('<LeftMouse>', 'n', false, true).buffer ~= 1)
   assert(vim.b[real].media_hwdec_requested == 'auto-copy')

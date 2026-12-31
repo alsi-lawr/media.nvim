@@ -8,10 +8,9 @@ valid at any time. A malformed command exits with an error.
 | op | Extra fields | Meaning |
 |---|---|---|
 | open | path, cols, rows, optional workers, fps, cells, hwdec, graphics | Absolute local regular file and requested viewport. Initial generation 1. |
-| pause | | Toggle playback. |
+| pause | | Toggle playback. Restart if the video has ended. |
 | seek | seconds, generation | Nonzero signed 32-bit relative offset. Rapid requests accumulate while a seek is in progress. |
 | seekto | fraction, generation | Seek to a fraction of the duration from 0 to 1. |
-| zoom | direction, generation | Zoom in (1) or out (-1). Four steps double or halve the scale. |
 | loop | enabled | Set repeat for the current video. Use a boolean. |
 | resize | cols, rows, generation, optional graphics | Fit to a new viewport, including when paused. |
 | step | direction, generation | Move 1% of the duration. Use -1 for back and 1 for forward. |
@@ -20,25 +19,25 @@ valid at any time. A malformed command exits with an error.
 
 Dimensions and limits are positive 32-bit integers. The helper defaults
 to 1 video decoder worker, 30 presentations per second and 1,920 cells.
-Higher requests clamp at 4, 30 and 4,096 respectively. Increase generation
-on every step, seek, seekto, zoom or resize. Older or equal generations for these commands
+The limits are 4 workers, 30 presentations per second and 65,536 cells.
+The plugin requests the full cell limit by default. The viewport also has
+limits of 4,096 columns and 2,048 rows. Increase generation on every step,
+seek, seekto or resize. Older or equal generations for these commands
 are ignored. Sequence numbers increase across generations, starting at 1.
 
-Stdout records end with LF. Cell records can use up to 196,704 bytes
-including LF. Native graphics records can use up to 2,097,152 bytes.
+Stdout records end with LF. Each record can use up to 8 MiB including LF.
 Accumulate fragments and split coalesced lines. JSON records include
 `v: 1` and one of the following events.
 
 | event | Fields |
 |---|---|
-| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio, duration, graphics, zoom, looping, timeline |
-| state | generation, cols, rows, paused, ended, seeking, hwdec, position, zoom, looping |
+| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio, duration, graphics, sixel_scale, looping, timeline |
+| state | generation, cols, rows, paused, ended, seeking, hwdec, position, looping |
 | end | generation. Media ended and remains open for seeking. |
 | error | message. A partial frame or broken pipe may instead end with a nonzero exit and stderr diagnostic. |
 
-The ready flags `zoom`, `looping` and `timeline` indicate support for `zoom`, `loop`
-and `seekto`, respectively. In state events, `zoom` is the scale (0.5 to 4) and
-`looping` is a boolean. Playback starts at scale 1 with repeat off. The helper
+The ready flags `looping` and `timeline` indicate support for `loop` and `seekto`.
+In state events, `looping` is a boolean. Playback starts with repeat off. The helper
 reports position about four times a second during playback with a known duration.
 
 Duration and position use seconds. A null value indicates an unknown
@@ -59,7 +58,9 @@ while video plays, including when credit is withheld.
 When `ready.graphics` is true, a resize can select a native renderer.
 For example, send `"graphics":{"kind":"kitty","id":47,"width":640,"height":360}`.
 Use `kitty` or `sixel` with a positive 32-bit image ID and pixel dimensions.
-The helper caps width at 640 and height at 384. Omit `graphics` to select cells.
+The helper caps the source width at 640 and height at 384. When `ready.sixel_scale`
+is true, set `display_width` and `display_height` in `graphics` to scale the SIXEL
+output up to 4096 × 2304 pixels. Omit `graphics` to select cells.
 The `ready.renderer` field describes libmpv's rendering API.
 
 Frame lines are `F <generation> <seq>\t<drawing>\n` with literal spaces,

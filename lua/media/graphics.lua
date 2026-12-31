@@ -12,11 +12,26 @@ function M.select(mode, id, group, apply)
   local fallback = 'cell'
   local query = ''
   if mode ~= 'sixel' then query = ('\027_Ga=q,i=%d,s=1,v=1,f=24,t=d;AAAA\027\\'):format(id) end
+  -- XTGETXRES returns maxGraphicSize as hex-encoded text before DA1.
+  local limit
+  local resource = '6D61784772617068696353697A65'
+  if mode ~= 'kitty' and vim.env.XTERM_VERSION then
+    limit = { width = 1000, height = 1000 }
+    query = query .. '\027P+Q' .. resource .. '\027\\'
+  end
   if mode ~= 'kitty' then query = query .. '\027[c' end
   vim.tty.request(query, {
     chan = uis[1].chan, group = group, timeout = 150,
-    on_timeout = function() apply(fallback) end,
+    on_timeout = function() apply(fallback, limit) end,
   }, function(reply)
+    local hex = limit and reply:match('^\027P1%+R' .. resource .. '=(%x+)')
+    if hex and #hex <= 24 then
+      local size = hex:gsub('%x%x', function(pair) return string.char(tonumber(pair, 16)) end)
+      local w, h = size:match('^(%d+)x(%d+)$')
+      if w and tonumber(w) > 0 and tonumber(h) > 0 then
+        limit.width, limit.height = tonumber(w), tonumber(h)
+      end
+    end
     local image = reply:match('^\027_G[^;]*i=(%d+)[^;]*;OK')
     if mode ~= 'sixel' and tonumber(image) == id then
       vim.schedule(function() apply('kitty') end)
@@ -26,7 +41,7 @@ function M.select(mode, id, group, apply)
     if mode ~= 'kitty' and features and (';' .. features .. ';'):find(';4;', 1, true) then
       fallback = 'sixel'
       if mode == 'sixel' then
-        vim.schedule(function() apply('sixel') end)
+        vim.schedule(function() apply('sixel', limit) end)
         return true
       end
     end
@@ -47,22 +62,26 @@ local function cell_size()
   return 8, 16
 end
 
-function M.area(kind, id, box)
+function M.area(kind, id, box, sixel_scale, limit)
   if kind == 'cell' then return end
   local cw, ch = cell_size()
   local w, h = box.width * cw, box.height * ch
   local x, y = box.col, box.row
   if kind == 'sixel' then
-    -- SIXEL displays at its encoded size. Kitty scales into the placement.
-    w, h = math.min(w, 640), math.min(h, 384)
+    local max_w, max_h = sixel_scale and 4096 or 640, sixel_scale and 2304 or 384
+    if limit then max_w, max_h = math.min(max_w, limit.width), math.min(max_h, limit.height) end
+    local fit = math.min(1, max_w / w, max_h / h)
+    w, h = math.max(1, math.floor(w * fit)), math.max(1, math.floor(h * fit))
     x = x + math.floor((box.width - math.ceil(w / cw)) / 2)
     y = y + math.floor((box.height - math.ceil(h / ch)) / 2)
   end
   local scale = math.min(1, 640 / w, 384 / h)
+  local stretch = kind == 'sixel' and sixel_scale
   return {
     x = x, y = y, cols = math.ceil(w / cw), rows = math.ceil(h / ch),
     spec = {
       kind = kind, id = id,
+      display_width = stretch and w or nil, display_height = stretch and h or nil,
       width = math.max(1, math.floor(w * scale)), height = math.max(1, math.floor(h * scale)),
     },
   }

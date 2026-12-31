@@ -6,9 +6,9 @@ local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 local defaults = {
   renderer = 'auto',
   keys = keys.resolve({}),
-  helper = root .. '/target/release/media-nvim', workers = 1, fps = 30, cells = 1920, hwdec = false, auto = false,
+  helper = root .. '/target/release/media-nvim', workers = 1, fps = 30, cells = 65536, hwdec = false, auto = false,
 }
-local maxima = { workers = 4, fps = 30, cells = 4096 }
+local maxima = { workers = 4, fps = 30, cells = 65536 }
 local config = vim.deepcopy(defaults)
 local renderers = { 'auto', 'kitty', 'sixel', 'cell' }
 

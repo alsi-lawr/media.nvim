@@ -43,7 +43,7 @@ local function record(helper, handlers, line)
   elseif data.event == 'ready' and not helper.ready and data.generation == 1 then
     cancel(helper.startup)
     helper.ready = true
-    if data.graphics then helper.limit = 2097152 end
+    if data.graphics then helper.limit = 8 * 1024 * 1024 end
     handlers.status(data)
   elseif helper.ready and data.event == 'state' then
     handlers.status(data)

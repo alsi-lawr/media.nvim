@@ -1,5 +1,4 @@
 """Run with python3 tests/bridge.py path/to/media-nvim path/to/fixtures."""
-import base64
 import fcntl
 import json
 import os
@@ -11,7 +10,9 @@ import time
 import unittest
 
 helper, fixtures = sys.argv[1], Path(sys.argv[2]).resolve()
-MAX_NATIVE = 2097152
+MAX_NATIVE = 8 * 1024 * 1024
+MAX_CELLS = 65_536
+MAX_CELL_DRAWING = 32 + MAX_CELLS * 48
 
 
 def control(op, **fields):
@@ -24,7 +25,7 @@ class Bridge(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
             env=dict(os.environ, MEDIA_NVIM_NULL_AUDIO='1', MEDIA_NVIM_STATS='1'))
         self.pending = bytearray()
-        self.max_drawing = 196640
+        self.max_drawing = MAX_CELL_DRAWING
 
     def tearDown(self):
         if self.child.poll() is None:
@@ -36,12 +37,14 @@ class Bridge(unittest.TestCase):
 
     def record(self, timeout=3):
         deadline = time.monotonic() + timeout
-        while b'\n' not in self.pending:
+        offset = 0
+        while self.pending.find(b'\n', offset) == -1:
             if not select.select([self.child.stdout], [], [], max(0, deadline-time.monotonic()))[0]:
                 raise TimeoutError(self.pending[:100])
             chunk = os.read(self.child.stdout.fileno(), 4096)
             if not chunk:
                 self.fail(self.child.stderr.read())
+            offset = len(self.pending)
             self.pending += chunk
             self.assertLess(len(self.pending), MAX_NATIVE+4096)
         line, self.pending = self.pending.split(b'\n', 1)
@@ -54,7 +57,7 @@ class Bridge(unittest.TestCase):
                 self.assertNotIn(b'\x1b[', data)
                 self.max_drawing = MAX_NATIVE
             else:
-                self.assertLessEqual(len(line)+1, 196704)
+                self.assertLessEqual(len(line)+1, MAX_CELL_DRAWING + 64)
                 self.assertTrue(data.endswith(b'\x1b[?7h'))
             return dict(event='frame',generation=int(generation),seq=int(seq),data=data)
         event = json.loads(line)
@@ -96,6 +99,7 @@ class Bridge(unittest.TestCase):
     def test_backpressure(self):
         ready = self.start()
         self.assertIs(ready['graphics'], True)
+        self.assertIs(ready['sixel_scale'], True)
         self.assertEqual((ready['fps'], ready['workers'], ready['cells']), (30,1,1920))
         self.assertEqual(ready['hwdec_requested'], 'no')
         self.assertEqual((ready['renderer'],ready['hwdec'],ready['audio']),('sw','no','null'))
@@ -176,40 +180,23 @@ class Bridge(unittest.TestCase):
         self.assertIn(b'"1;1;640;384#', self.wait('frame', generation=2)['data'])
         self.stop()
 
-    def test_still_zoom(self):
-        graphics = dict(kind='kitty', width=80, height=48, id=37)
-        ready = self.start('still.png', graphics=graphics)
-        self.assertIs(ready['zoom'], True)
-        self.assertTrue(ready['still'])
+    def test_still_resize(self):
+        self.assertTrue(self.start('still.png', cells=MAX_CELLS)['still'])
         original = self.wait('frame', generation=1, seq=1)
-
-        def zoom(frame, steps, scale):
-            generation = frame['generation'] + abs(steps)
-            self.child.stdin.write(b''.join(control('zoom', direction=1 if steps > 0 else -1,
-                generation=i) for i in range(frame['generation']+1, generation+1)))
-            self.wait('state', generation=generation, zoom=scale)
-            self.send('credit', generation=frame['generation'], seq=frame['seq'])
-            result = self.wait('frame', generation=generation, seq=frame['seq']+1)
-            self.assertIn(b's=80,v=48,', result['data'])
-            return result
-
-        # At half scale the coloured rectangle must be centered in black space.
-        small = zoom(original, -5, .5)
-        rgb = b''.join(base64.b64decode(chunk.split(b';', 1)[1])
-                       for chunk in small['data'].split(b'\x1b\\') if chunk)
-        self.assertEqual(len(rgb), 80 * 48 * 3)
-        lit = [i for i in range(80*48) if max(rgb[3*i:3*i+3]) > 64]
-        xs, ys = [i % 80 for i in lit], [i // 80 for i in lit]
-        self.assertAlmostEqual(min(xs)+max(xs), 79, delta=2)
-        self.assertAlmostEqual(min(ys)+max(ys), 47, delta=2)
-        self.assertAlmostEqual(max(ys)-min(ys)+1, 24, delta=1)
-        large = zoom(small, 13, 4)
-        self.assertNotEqual(large['data'], original['data'])
-        self.assertEqual(zoom(large, -8, 1)['data'], original['data'])
+        for generation, (cols, rows) in enumerate([(20, 6), (400, 120), (80, 24)], 2):
+            self.send('resize', cols=cols, rows=rows, generation=generation)
+            self.wait('state', generation=generation, cols=cols, rows=rows)
+            self.send('credit', generation=generation-1, seq=generation-1)
+            data = self.wait('frame', generation=generation, seq=generation)['data']
+            self.assertEqual(data.count('▀'.encode()), cols * rows)
+            # The red top and blue bottom of the fixture must both be visible.
+            self.assertIn(b'38;2;255;0;0;48;2;255;0;0m', data)
+            self.assertIn(b'38;2;0;0;255;48;2;0;0;255m', data)
+        self.assertEqual(data, original['data'])
         self.stop()
 
-    def test_paused_timeline_and_zoom(self):
-        self.assertIs(self.start()['timeline'], True)
+    def test_paused_timeline_and_resize(self):
+        self.assertIs(self.start(cells=MAX_CELLS)['timeline'], True)
         self.wait('frame', generation=1)
         self.send('pause')
         self.wait('state', paused=True)
@@ -219,27 +206,40 @@ class Bridge(unittest.TestCase):
         self.assertAlmostEqual(paused['position'], 4.25, delta=.05)
         self.send('credit', generation=1, seq=1)
         original = self.wait('frame', generation=4, seq=2)
-        self.send('zoom', generation=5, direction=1)
-        zoom = self.wait('state', generation=5, paused=True)
-        self.assertAlmostEqual(zoom['zoom'], 2**.25)
-        self.assertEqual(zoom['position'], paused['position'])
-        self.send('zoom', generation=4, direction=1)
-        self.send('credit', generation=5, seq=2)
+        # Keep the previous credit while the viewport changes rapidly.
+        sizes = [(20, 6), (160, 48), (80, 24), (320, 96), (400, 120)]
+        self.child.stdin.write(b''.join(control('resize', generation=i, cols=w, rows=h)
+                                       for i, (w, h) in enumerate(sizes, 5)))
+        resized = self.wait('state', generation=9, paused=True, cols=400, rows=120)
+        self.assertEqual(resized['position'], paused['position'])
+        self.send('resize', generation=8, cols=40, rows=12)
+        self.send('credit', generation=9, seq=2)
         self.no_frame()
         self.send('credit', generation=4, seq=2)
-        larger = self.wait('frame', generation=5, seq=3)
-        self.assertEqual(larger['data'].count('▀'.encode()), 1920)
-        self.assertNotEqual(larger['data'], original['data'])
-        self.send('zoom', generation=6, direction=-1)
-        self.send('credit', generation=5, seq=3)
-        self.assertEqual(self.wait('frame', generation=6)['data'], original['data'])
-        self.send('zoom', generation=7, direction=-1)
-        self.send('resize', generation=8, cols=40, rows=12)
-        self.send('seekto', generation=9, fraction=0)
-        state = self.wait('state', generation=9, paused=True, seeking=False)
-        self.assertAlmostEqual(state['zoom'], 2**(-.25))
+        larger = self.wait('frame', generation=9, seq=3)
+        self.assertEqual(larger['data'].count('▀'.encode()), 400 * 120)
+        self.send('resize', generation=10, cols=80, rows=24)
+        self.send('credit', generation=9, seq=3)
+        self.assertEqual(self.wait('frame', generation=10)['data'], original['data'])
+        self.send('seekto', generation=11, fraction=.7)
+        self.send('resize', generation=12, cols=40, rows=12)
+        self.send('seekto', generation=13, fraction=0)
+        state = self.wait('state', generation=13, paused=True, seeking=False)
         self.assertAlmostEqual(state['position'], 0, delta=.05)
         self.assertEqual((state['cols'], state['rows']), (40, 12))
+        self.send('credit', generation=10, seq=4)
+        final = self.wait('frame', generation=13, seq=5)
+        self.assertEqual(final['data'].count('▀'.encode()), 40 * 12)
+        self.stop()
+
+    def test_play_at_end_restarts_video(self):
+        self.start('silent.mp4')
+        self.wait('frame', generation=1)
+        self.send('seekto', generation=2, fraction=1)
+        self.wait('end')
+        self.send('pause')
+        state = self.wait('state', paused=False, ended=False, seeking=False)
+        self.assertLess(state['position'], .5)
         self.stop()
 
     def test_timeline_and_loop(self):
@@ -354,11 +354,11 @@ class Bridge(unittest.TestCase):
 
     def test_limits_and_eof(self):
         ready = self.start(workers=100,fps=120,cells=99999)
-        self.assertEqual((ready['fps'],ready['workers'],ready['cells']),(30,4,4096))
+        self.assertEqual((ready['fps'],ready['workers'],ready['cells']),(30,4,MAX_CELLS))
         self.wait('frame')
         self.send('resize',cols=999999,rows=999999,generation=2)
         event = self.wait('state',generation=2)
-        self.assertEqual(event['cols']*event['rows'],4096)
+        self.assertEqual(event['cols']*event['rows'],MAX_CELLS)
         self.send('credit',generation=1,seq=1)
         self.wait('frame',generation=2)
         self.assertEqual(self.stop(eof=True)['video_workers'],'4')

@@ -45,8 +45,10 @@ function M.renderer(mode)
   if not s.graphics then return end
   local request = {}
   s.request = request
-  graphics.select(mode, s.view.image, s.view.group, function(kind)
-    if s.request == request then resize(s, kind) end
+  graphics.select(mode, s.view.image, s.view.group, function(kind, limit)
+    if s.request ~= request then return end
+    s.view.sixel_limit = limit
+    resize(s, kind)
   end)
 end
 
@@ -84,7 +86,7 @@ local function launch(s, path, options)
       end
     end,
     zoom = function(direction)
-      if active == s and s.zoom then change(s, { op = 'zoom', direction = direction }) end
+      if active == s and s.view:zoom(direction) then resize(s) end
     end,
     loop = function()
       if active ~= s or not s.can_loop then return end
@@ -104,7 +106,6 @@ local function launch(s, path, options)
       if data.event == 'ready' then
         s.still = data.still
         s.graphics = data.graphics
-        s.zoom = data.zoom
         s.can_loop = data.looping and not s.still
         resize(s)
         M.renderer(s.mode)

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_FPS: u32 = 30;
 const MAX_FPS: u32 = 30;
-const MAX_RECORD: usize = 2_097_152;
+const MAX_RECORD: usize = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
@@ -47,10 +47,6 @@ pub(super) enum Command {
         direction: i8,
         generation: u64,
     },
-    Zoom {
-        direction: i8,
-        generation: u64,
-    },
     Credit {
         generation: u64,
         seq: u64,
@@ -83,7 +79,6 @@ pub(super) struct Session {
     engine: Engine,
     view: Viewport,
     graphics: Option<Graphics>,
-    zoom_log2: f64,
     cells: usize,
     fps: u32,
     workers: u8,
@@ -159,7 +154,6 @@ impl Session {
             engine,
             view,
             graphics,
-            zoom_log2: 0.0,
             cells,
             fps,
             workers: if automatic { 0 } else { workers },
@@ -214,6 +208,13 @@ impl Session {
         Ok(())
     }
 
+    fn replay(&mut self) -> Result<()> {
+        self.end_pending = false;
+        self.seek_to(0.0, self.generation)?;
+        self.paused = false;
+        self.engine.pause(false)
+    }
+
     pub(super) fn apply(&mut self, command: Command) -> Result<()> {
         if self.startup == Startup::Loading {
             return Err("wait for ready".into());
@@ -224,6 +225,7 @@ impl Session {
                     self.credit = Credit::Free;
                 }
             }
+            Command::Pause if self.ended && !self.still => self.replay()?,
             Command::Pause => {
                 self.paused = !self.paused;
                 self.engine.pause(self.paused)?;
@@ -234,10 +236,7 @@ impl Session {
                     self.engine.loop_file(enabled)?;
                     self.looping = enabled;
                     if enabled && self.ended {
-                        self.end_pending = false;
-                        self.seek_to(0.0, self.generation)?;
-                        self.paused = false;
-                        self.engine.pause(false)?;
+                        self.replay()?;
                     }
                 }
                 self.state_pending = true;
@@ -287,23 +286,9 @@ impl Session {
                 }
                 self.seek(step(self.duration, direction), generation)?;
             }
-            Command::Zoom {
-                direction,
-                generation,
-            } if generation > self.generation => {
-                if !matches!(direction, -1 | 1) {
-                    return Err("invalid zoom direction".into());
-                }
-                // mpv scales about the center by 2^video-zoom, without resizing the surface.
-                self.zoom_log2 = (self.zoom_log2 + f64::from(direction) / 4.0).clamp(-1.0, 2.0);
-                self.engine.zoom(self.zoom_log2)?;
-                self.generation = generation;
-                self.state_pending = true;
-            }
             Command::Seek { .. }
             | Command::SeekTo { .. }
             | Command::Step { .. }
-            | Command::Zoom { .. }
             | Command::Resize { .. } => {}
             _ => return Err("unexpected operation".into()),
         }
@@ -387,7 +372,7 @@ impl Session {
                     "hwdec": self.active_decoder,
                     "duration": self.duration,
                     "graphics": true,
-                    "zoom": true,
+                    "sixel_scale": true,
                     "timeline": true,
                     "looping": true,
                     "renderer": "sw", "still": self.still, "audio": self.engine.audio_output(),
@@ -411,7 +396,6 @@ impl Session {
                     "v": 1, "event": "state", "generation": self.generation,
                     "cols": self.view.columns(), "rows": self.view.rows(),
                     "position": self.position(),
-                    "zoom": self.zoom_log2.exp2(),
                     "looping": self.looping,
                     "paused": self.paused, "ended": self.ended, "seeking": self.seeking,
                     "hwdec": self.active_decoder,

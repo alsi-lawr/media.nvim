@@ -31,13 +31,18 @@ wait(function() return #output == 1 end)
 assert(vim.b[buf].media_renderer == 'kitty')
 assert(output[1]:find('\027_Ga=T', 1, true) and #output[1] > 196704)
 
+vim.env.XTERM_VERSION = 'XTerm(414)'
 vim.cmd('MediaRenderer auto')
 local second = probes[2]
+-- XTerm reports a 500x500 graphics limit on this simulated display.
+second.reply('\027P1+R6D61784772617068696353697A65=35303078353030')
+vim.env.XTERM_VERSION = nil
 second.reply('\027[?62;4;22c')
 second.timeout()
 wait(function() return #output >= 3 end)
 assert(output[2]:find('d=I,i=' .. first.id .. ',', 1, true))
 assert(output[3]:find('\027P', 1, true) and vim.b[buf].media_renderer == 'sixel')
+assert(output[3]:find('q"1;1;500;275#', 1, true))
 
 vim.cmd('MediaRenderer auto')
 vim.cmd('MediaRenderer cell')

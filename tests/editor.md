@@ -24,11 +24,11 @@ require('media').setup({
   hwdec = false, -- request auto-copy hardware decoding when true
   workers = 1,  -- video decoder threads, maximum 4
   fps = 30,     -- presentations per second, maximum 30
-  cells = 1920, -- displayed character cells, maximum 4096
+  cells = 65536, -- maximum area of the viewer in character cells
   keys = {
     close = 'q', pause = '<Space>', loop = 'L',
     seek_back = { 'h', '<Left>' }, seek_forward = { 'l', '<Right>' },
-    zoom_in = 'j', zoom_out = 'k', scrub = 'left',
+    zoom_in = 'j', zoom_out = 'k', click = 'left', scrub = 'left',
   },
   -- helper = '/absolute/path/to/media-nvim',
 })
@@ -47,7 +47,10 @@ The automatic viewer keeps a protected buffer behind the floating window.
 New files and remote paths keep their normal handlers.
 
 See [Controls](../README.md#controls) to change or disable a viewer mapping.
-Four zoom steps double or halve the scale. Check `b:media_zoom` for the current scale.
+Each press of `k` or `j` changes the viewer by 10 percentage points. The viewer
+stays centred. Check `b:media_zoom` for its size relative to the available area
+(0.2 to 1). Set a smaller `cells` limit to reduce terminal output on large screens.
+Click the video to toggle playback. Check `b:media_paused` for the current state.
 Each video starts with repeat off. When you enable repeat, the progress bar shows
 `LOOP` if there is room. Check `b:media_loop` for the current setting.
 
@@ -62,10 +65,11 @@ until you call `setup` again. Check `b:media_renderer` after the terminal replie
 |---|---|
 | `auto` | Prefer Kitty, then SIXEL, then cells. |
 | `kitty` | 24-bit RGB, scaled to the viewer. |
-| `sixel` | 256 colours, centred at the encoded size. |
+| `sixel` | 256 colours, scaled to the viewer up to 4096 × 2304 pixels. |
 | `cell` | Two samples per character cell, 64 colours. |
 
-Native frames fit within 640 × 384 pixels. The viewer uses cells in tmux,
+Native renderers scale from a source of up to 640 × 384 pixels. In XTerm, the viewer
+uses `maxGraphicSize` (default 1000 × 1000) to prevent clipping. The viewer uses cells in tmux,
 GNU Screen and headless sessions, with multiple UIs, or when the requested
 protocol does not respond within 150 ms.
 

@@ -64,12 +64,6 @@ impl Engine {
         self.client.pause(paused)
     }
 
-    pub fn zoom(&self, log2: f64) -> Result<()> {
-        self.client.zoom(log2)?;
-        self.render.redraw(None);
-        Ok(())
-    }
-
     pub fn loop_file(&self, enabled: bool) -> Result<()> {
         self.client.loop_file(enabled)
     }

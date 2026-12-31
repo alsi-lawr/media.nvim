@@ -2,7 +2,7 @@
 use std::fmt::Write;
 
 pub const DEFAULT_CELLS: usize = 80 * 24;
-pub const MAX_CELLS: usize = 4096;
+pub const MAX_CELLS: usize = 65_536;
 pub const MAX_DRAWING: usize = 32 + MAX_CELLS * 48;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,7 +27,8 @@ impl Viewport {
         let scale = (budget as f64 / (columns as f64 * rows as f64))
             .sqrt()
             .min(1.);
-        let columns = ((columns as f64 * scale) as usize).clamp(1, budget);
+        // The render surface supports 4096 pixels per axis and two pixels per row.
+        let columns = ((columns as f64 * scale) as usize).clamp(1, budget.min(4096));
         let rows = ((rows as f64 * scale) as usize).clamp(1, (budget / columns).min(2048));
         Ok(Self { columns, rows })
     }

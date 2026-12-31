@@ -167,10 +167,6 @@ impl Client {
         self.command(&["set", "pause", if paused { "yes" } else { "no" }])
     }
 
-    pub(super) fn zoom(&self, log2: f64) -> Result<()> {
-        self.command(&["set", "video-zoom", &log2.to_string()])
-    }
-
     pub(super) fn loop_file(&self, enabled: bool) -> Result<()> {
         self.command(&["set", "loop-file", if enabled { "inf" } else { "no" }])
     }

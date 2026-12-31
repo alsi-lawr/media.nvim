@@ -55,29 +55,17 @@ function Timeline:close()
   if api.nvim_win_is_valid(self.win) then api.nvim_win_close(self.win, true) end
 end
 
-function Timeline:map(buf, mouse_keys, seek)
-  local dragging, last
-  for event, key in pairs(mouse_keys) do
-    vim.keymap.set('n', key, function()
-      if not self.start or not api.nvim_win_is_valid(self.win) then return key end
-      local mouse = vim.fn.getmousepos()
-      local pos = api.nvim_win_get_position(self.win)
-      local col = mouse.screencol - pos[2]
-      if event == 'Mouse' then
-        dragging = mouse.screenrow == pos[1] + 1 and col >= 1 and col <= api.nvim_win_get_width(self.win)
-        last = nil
-      end
-      if not dragging then return key end
-      local fraction = math.min(1, math.max(0, (col - self.start) / self.span))
-      if fraction ~= last then seek(fraction) end
-      last = fraction
-      if event == 'Release' then dragging = false end
-      return ''
-    end, { buffer = buf, expr = true, silent = true, nowait = true })
+function Timeline:fraction(mouse, dragging)
+  if not self.start or not api.nvim_win_is_valid(self.win) then return end
+  local pos = api.nvim_win_get_position(self.win)
+  local col = mouse.screencol - pos[2]
+  if not dragging and (mouse.screenrow ~= pos[1] + 1 or col < 1 or col > api.nvim_win_get_width(self.win)) then
+    return
   end
+  return math.min(1, math.max(0, (col - self.start) / self.span))
 end
 
-function Timeline.new(parent, buf, duration, seek, mouse_keys)
+function Timeline.new(parent, duration)
   local self = setmetatable({ parent = parent, duration = duration, position = 0 }, Timeline)
   -- Updating the video float's border clears native SIXEL frames.
   self.buf = api.nvim_create_buf(false, true)
@@ -87,7 +75,6 @@ function Timeline.new(parent, buf, duration, seek, mouse_keys)
     width = api.nvim_win_get_width(parent), height = 1, style = 'minimal',
     focusable = false, noautocmd = true, border = 'none',
   })
-  self:map(buf, mouse_keys, seek)
   return self
 end
 
