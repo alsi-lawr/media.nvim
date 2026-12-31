@@ -73,7 +73,11 @@ Hold a seek key to repeat it. If the duration is unknown, each step is one secon
 
 <div align="center">
 
-<img src="docs/assets/portrait.webp" alt="media.nvim playing a video of a woman facing the camera">
+<a href="docs/assets/media-renderers.webm">
+  <img src="docs/assets/portrait.webp" alt="Watch media.nvim switch between cells, SIXEL and Kitty graphics">
+</a>
+
+<p><a href="docs/assets/media-renderers.webm">Compare cells, SIXEL and Kitty graphics in WezTerm</a> · WebM · 12 s</p>
 
 <p>Video by <a href="https://www.pexels.com/video/a-woman-looking-at-the-camera-7048987/">Artem Podrez</a> · <a href="docs/vhs/README.md">VHS tape</a></p>
 
