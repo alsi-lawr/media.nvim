@@ -90,10 +90,9 @@ def choose_attempt(trial, late):
 
 def publish(run, host, trials):
     write_report(run, host, trials)
-    for name in ["report.md", "report-fixed.md"]:
-        temp = run / ("." + name)
-        temp.write_text((run / name).read_text())
-        temp.replace(run.parent / name)
+    temp = run / ".report.md"
+    temp.write_text((run / "report.md").read_text())
+    temp.replace(run.parent / "report.md")
 
 
 def refresh(run, credit, retry=False):

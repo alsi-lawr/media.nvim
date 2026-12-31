@@ -18,11 +18,9 @@ A marker occupies the top fifteenth of the picture. Choose a shot with
 space above the subject. The 2K table uses QHD (2560×1440).
 
 The command builds the release helper and runs every terminal in
-`media-term --list` serially. It publishes `target/benchmark-4k/report.md` and
-`report-fixed.md` after each trial. The fixed-width version uses fenced
-tables for Markdown readers that collapse wide tables. The runner keeps
-each run's clips, events, logs, measurements,
-`summary.json` and Markdown under a separate `run-*` directory.
+`media-term --list` serially. It publishes `target/benchmark-4k/report.md`
+after each trial. Each `run-*` directory retains its own `report.md`,
+`summary.json`, clips, events, logs and measurements.
 A failed terminal leaves a row and diagnostic log. Later trials continue.
 Contour can select vt100 by default. On failure or insufficient screen data,
 a second run uses `TERM=xterm-256color`. Its row identifies the override.

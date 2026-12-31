@@ -125,35 +125,33 @@ class RunnerTest(unittest.TestCase):
             for _ in range(2):
                 self.assertEqual(
                     benchmark.run_matrix(
-                        out, ["contour", "st"], ["SW", "Half", "HW"], [3840, 1280], None, 0
+                        out, ["contour", "st"], ["SW", "Half", "HW"], benchmark.WIDTHS, None, 0
                     ),
                     1,
                 )
             self.assertEqual(len(list(out.glob("run-*"))), 2)
             for run in out.glob("run-*"):
                 saved = json.loads((run / "summary.json").read_text())
-                self.assertEqual(len(saved["trials"]), 12)
+                self.assertEqual(len(saved["trials"]), 24)
                 self.assertIn("failure", saved["trials"][0]["default"])
                 text = (run / "report.md").read_text()
                 self.assertEqual(
-                    text.count("| Terminal | Mode | FPS | CPU % | GPU % | First ms |"), 2
+                    text.count("| Terminal | Mode | FPS | CPU % | GPU % | First ms |"), 4
                 )
-                self.assertEqual(text.count("Failed"), 12)
-                self.assertEqual(text.count("| Terminal | Uncapped FPS |"), 2)
+                self.assertEqual(text.count("Failed"), 24)
+                self.assertEqual(text.count("| Terminal | Uncapped FPS |"), 4)
                 for label in ("Uncapped", "½ CPU", "HW"):
-                    self.assertEqual(text.count(f"| st | {label} |"), 2)
+                    self.assertEqual(text.count(f"| st | {label} |"), 4)
                 self.assertEqual(text.count("| OS |"), 1)
                 self.assertNotIn("logical", text)
                 self.assertTrue(text.rstrip().endswith("|"))
-                fixed = (run / "report-fixed.md").read_text()
-                self.assertEqual(fixed.count("First ms"), 2)
-                self.assertEqual(fixed.count("p95 ms SW/½/HW"), 2)
-                self.assertNotIn("Status", fixed)
-                self.assertEqual(fixed.count("```text"), 4)
-                self.assertEqual(fixed.count("Failed"), 12)
+                for folder in (out, run):
+                    self.assertEqual(list(folder.glob("*.md")), [folder / "report.md"])
+                (out / "report.md").unlink()
                 benchmark.refresh(run, "stock")
                 self.assertEqual((out / "report.md").read_text(), text)
-                self.assertEqual((out / "report-fixed.md").read_text(), fixed)
+                self.assertEqual((run / "report.md").read_text(), text)
+                self.assertEqual(list(out.glob("*.md")), [out / "report.md"])
 
     def test_late_retry_after_calibration_timeout(self):
         original = {"terminal": "st", "path": "st-Half", "profile": "Half", "failure": "timeout"}

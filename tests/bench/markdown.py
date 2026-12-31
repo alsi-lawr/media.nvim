@@ -92,25 +92,11 @@ def line(cells):
     return "| " + " | ".join(cell.replace("|", r"\|") for cell in cells) + " |"
 
 
-def table(headers, body, fixed):
-    if not fixed:
-        return [line(headers), "|" + "---|" * len(headers), *map(line, body)]
-    rows = [headers, *body]
-    widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
-
-    def align(row):
-        return "  ".join(value.ljust(width) for value, width in zip(row, widths)).rstrip()
-
-    return [
-        "```text",
-        align(headers),
-        align(["-" * width for width in widths]),
-        *map(align, body),
-        "```",
-    ]
+def table(headers, body):
+    return [line(headers), "|" + "---|" * len(headers), *map(line, body)]
 
 
-def render(host, trials, fixed=False):
+def render(host, trials):
     cpu = re.sub(r"\s+\d+-Core Processor$", "", host["cpu"])
     gpu = host["gpu"]
     rows = [
@@ -146,19 +132,8 @@ def render(host, trials, fixed=False):
             "p95 ms (SW / ½ / HW)",
             "Notes",
         ]
-        if fixed:
-            headers = [
-                "Terminal",
-                "Uncap FPS",
-                "½ CPU FPS",
-                "HW FPS",
-                "CPU% SW/½/HW",
-                "GPU% SW/½/HW",
-                "p95 ms SW/½/HW",
-                "Notes",
-            ]
         body = [comparison(name, profiles) for name, profiles in by_terminal.items()]
-        rows.extend(table(headers, body, fixed))
+        rows.extend(table(headers, body))
         rows.extend(["", "### Measurements", ""])
         headers = ["Terminal", "Mode", "FPS", "CPU %", "GPU %", "First ms"]
         body = []
@@ -174,7 +149,7 @@ def render(host, trials, fixed=False):
                     else ["—"] * 3
                 )
                 body.append([terminal, mode(trial), fps(trial), *measurements])
-        rows.extend(table(headers, body, fixed))
+        rows.extend(table(headers, body))
     return "\n".join(rows) + "\n"
 
 
@@ -182,4 +157,3 @@ def write_report(directory, host, trials):
     summary = directory / "summary.json"
     summary.write_text(json.dumps({"system": host, "trials": trials}, indent=2))
     (directory / "report.md").write_text(render(host, trials))
-    (directory / "report-fixed.md").write_text(render(host, trials, fixed=True))

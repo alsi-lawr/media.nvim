@@ -9,7 +9,11 @@ the benchmark's Python observer.
 
 ## Build and test
 
-Use a fresh target directory or the normal Cargo default below.
+Run the headless CI checks with `nix develop --no-update-lock-file .#ci -c bash tests/ci.sh`.
+They build the release helper, generate fixtures and run the Rust, Lua,
+Python and Neovim checks. No display, GPU or downloaded videos are needed.
+
+To run individual checks and the terminal probes, use the default shell.
 
 ```sh
 pkg-config --modversion mpv  # client API 2.6
