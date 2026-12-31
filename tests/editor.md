@@ -19,6 +19,7 @@ To override defaults, call the following before opening media.
 
 ```lua
 require('media').setup({
+  hwdec = false, -- request auto-copy hardware decoding when true
   workers = 1,  -- video decoder threads, maximum 4
   fps = 30,     -- presentations per second, maximum 30
   cells = 1920, -- displayed character cells, maximum 4096
@@ -31,3 +32,11 @@ values clamp to their maxima. Use `:Media path/to/file` or
 `require('media').open(path)`. Press Space to pause or resume, the left
 or right arrow to seek five seconds and q to close. These mappings belong
 only to the viewer buffer. Opening another file replaces the viewer.
+Leaving the tab or closing the viewer stops playback. The Lua equivalent
+is `require('media').close()`.
+
+With a viewer focused, inspect `b:media_hwdec_requested` and
+`b:media_hwdec`. For example, `auto-copy` with `no` indicates software
+fallback, and `unknown` means no reading is available. Check these
+after playback starts. The helper samples the active decoder again
+during playback. See the [wire protocol](protocol.md).

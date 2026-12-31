@@ -80,8 +80,13 @@ fn position(engine: &Engine) -> f64 {
 fn bounds() {
     assert!(Size::new(0, 1).is_err());
     assert!(Size::new(usize::MAX, 1).is_err());
+    let input = std::env::current_exe().unwrap();
     for workers in [0, 5] {
-        assert!(Engine::open("unused".as_ref(), size(), workers, Decoder::Software, true).is_err());
+        let result = Engine::open(&input, size(), workers, Decoder::Software, true);
+        assert_eq!(
+            result.err().as_deref(),
+            Some("invalid decoder worker count")
+        );
     }
 }
 

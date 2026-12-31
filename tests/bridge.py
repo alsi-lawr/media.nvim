@@ -183,6 +183,28 @@ class Bridge(unittest.TestCase):
         self.assertGreater(times[-1] - times[0], .60)
         self.stop()
 
+    def test_credit_during_partial_frame(self):
+        fcntl.fcntl(self.child.stdout, fcntl.F_SETPIPE_SZ, 4096)
+        self.start()
+        self.wait('state', generation=1)
+        while not self.pending.startswith(b'F '):
+            if b'\n' in self.pending:
+                self.assertEqual(self.record()['event'], 'state')
+                continue
+            self.assertTrue(select.select([self.child.stdout], [], [], 2)[0])
+            chunk = os.read(self.child.stdout.fileno(), 4096)
+            self.assertTrue(chunk)
+            self.pending += chunk
+        self.assertNotIn(b'\n', self.pending)
+        self.send('credit', generation=1, seq=1)
+        self.send('resize', generation=2, cols=40, rows=12)
+        self.wait('frame', generation=1, seq=1)
+        self.wait('state', generation=2)
+        self.no_frame()
+        self.send('credit', generation=1, seq=1)
+        self.wait('frame', generation=2, seq=2)
+        self.stop()
+
     def test_unread_stdout(self):
         fcntl.fcntl(self.child.stdout,fcntl.F_SETPIPE_SZ,4096)
         self.start()

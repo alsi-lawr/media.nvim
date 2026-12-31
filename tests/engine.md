@@ -18,8 +18,8 @@ cargo test --locked --test engine -- --include-ignored --nocapture
 
 The script overwrites its named outputs. On NixOS expose the mpv development
 output's `lib/pkgconfig` via `PKG_CONFIG_PATH` and the runtime output's `lib`
-via `LD_LIBRARY_PATH` if necessary. With a broken Rustup lld wrapper, set
-`RUSTFLAGS="-C linker-features=-lld"` to select the system linker.
+via `LD_LIBRARY_PATH` if necessary. The [Nix development shell](terminals.md)
+provides the native dependencies.
 
 Tests use an 81×55 RGB surface with 64-byte alignment and a 384-byte row
 stride. The audio test uses libmpv's timed null sink, so it exercises PCM

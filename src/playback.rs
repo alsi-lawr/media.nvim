@@ -1,0 +1,326 @@
+use crate::Result;
+use media_nvim::cells::{DEFAULT_CELLS, MAX_CELLS, Surface, Viewport};
+use media_nvim::engine::{DEFAULT_WORKERS, Decoder, Engine, Event, MAX_WORKERS, Size};
+use serde::Deserialize;
+use serde_json::json;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+const DEFAULT_FPS: u32 = 30;
+const MAX_FPS: u32 = 30;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
+pub(super) enum Command {
+    Open {
+        path: PathBuf,
+        cols: u32,
+        rows: u32,
+        workers: Option<u32>,
+        #[serde(default)]
+        hwdec: bool,
+        fps: Option<u32>,
+        cells: Option<u32>,
+    },
+    Pause,
+    Resize {
+        cols: u32,
+        rows: u32,
+        generation: u64,
+    },
+    Seek {
+        seconds: i32,
+        generation: u64,
+    },
+    Credit {
+        generation: u64,
+        seq: u64,
+    },
+    Stop,
+}
+
+fn size(view: Viewport) -> Result<Size> {
+    Size::new(view.columns(), view.rows() * 2)
+}
+
+#[derive(PartialEq)]
+enum Credit {
+    Free,
+    Writing(u64, u64),
+    Waiting(u64, u64),
+}
+
+#[derive(PartialEq)]
+enum Startup {
+    Loading,
+    Announce,
+    Ready,
+}
+
+pub(super) struct Session {
+    engine: Engine,
+    view: Viewport,
+    cells: usize,
+    fps: u32,
+    workers: u8,
+    decoder: Decoder,
+    next_decoder_check: Instant,
+    startup: Startup,
+    paused: bool,
+    still: bool,
+    ended: bool,
+    state_pending: bool,
+    end_pending: bool,
+    seeking: bool,
+    queued_seek: i32,
+    generation: u64,
+    seq: u64,
+    credit: Credit,
+    next: Instant,
+    conversion_us: u64,
+    peak_bytes: usize,
+}
+
+impl Session {
+    pub(super) fn open(command: Command) -> Result<Self> {
+        let Command::Open {
+            path,
+            cols,
+            rows,
+            workers,
+            hwdec,
+            fps,
+            cells,
+        } = command
+        else {
+            return Err("expected open".into());
+        };
+        let workers = workers
+            .unwrap_or(DEFAULT_WORKERS.into())
+            .min(MAX_WORKERS.into()) as u8;
+        let fps = fps.unwrap_or(DEFAULT_FPS).min(MAX_FPS);
+        if workers == 0 || fps == 0 {
+            return Err("workers and fps must be positive".into());
+        }
+        let cells = (cells.unwrap_or(DEFAULT_CELLS as u32) as usize).min(MAX_CELLS);
+        let view = Viewport::fit(cols, rows, cells)?;
+        let decoder = if hwdec {
+            Decoder::AutoCopy
+        } else {
+            Decoder::Software
+        };
+        let engine = Engine::open(
+            &path,
+            size(view)?,
+            workers,
+            decoder,
+            std::env::var_os("MEDIA_NVIM_NULL_AUDIO").is_some(),
+        )?;
+        Ok(Self {
+            engine,
+            view,
+            cells,
+            fps,
+            workers,
+            decoder,
+            next_decoder_check: Instant::now(),
+            startup: Startup::Loading,
+            paused: false,
+            still: false,
+            ended: false,
+            state_pending: false,
+            end_pending: false,
+            seeking: false,
+            queued_seek: 0,
+            generation: 1,
+            seq: 0,
+            credit: Credit::Free,
+            next: Instant::now(),
+            conversion_us: 0,
+            peak_bytes: 0,
+        })
+    }
+
+    fn seek(&mut self, seconds: i32) -> Result<()> {
+        if self.seeking {
+            self.queued_seek = self.queued_seek.saturating_add(seconds);
+        } else {
+            self.engine.seek(seconds as f64)?;
+            self.seeking = true;
+        }
+        Ok(())
+    }
+
+    pub(super) fn apply(&mut self, command: Command) -> Result<()> {
+        if self.startup == Startup::Loading {
+            return Err("wait for ready".into());
+        }
+        match command {
+            Command::Credit { generation, seq } => {
+                if self.credit == Credit::Waiting(generation, seq) {
+                    self.credit = Credit::Free;
+                }
+            }
+            Command::Pause => {
+                self.paused = !self.paused;
+                self.engine.pause(self.paused)?;
+                self.state_pending = true;
+            }
+            Command::Resize {
+                cols,
+                rows,
+                generation,
+            } if generation > self.generation => {
+                self.view = Viewport::fit(cols, rows, self.cells)?;
+                self.engine.resize(size(self.view)?);
+                self.generation = generation;
+                self.state_pending = true;
+            }
+            Command::Seek {
+                seconds,
+                generation,
+            } if generation > self.generation => {
+                if seconds == 0 {
+                    return Err("zero seek".into());
+                }
+                self.generation = generation;
+                self.state_pending = true;
+                self.seek(seconds)?;
+            }
+            Command::Seek { .. } | Command::Resize { .. } => {}
+            _ => return Err("unexpected operation".into()),
+        }
+        Ok(())
+    }
+
+    pub(super) fn events(&mut self) -> Result<()> {
+        while let Some(event) = self.engine.poll()? {
+            match event {
+                Event::Playing => {
+                    if self.startup == Startup::Loading {
+                        self.still = self.engine.is_still();
+                        self.startup = Startup::Announce;
+                    }
+                    // Serialize seek/restart pairs. No intermediate restart
+                    // may paint the generation of a newer queued seek.
+                    self.seeking = false;
+                    let queued = std::mem::take(&mut self.queued_seek);
+                    if queued != 0 {
+                        self.seek(queued)?;
+                    }
+                }
+                Event::Paused(paused) => self.paused = paused,
+                Event::Ended(ended) => {
+                    self.ended = ended;
+                    self.end_pending = ended;
+                }
+            }
+            self.state_pending = true;
+        }
+        Ok(())
+    }
+
+    pub(super) fn flushed(&mut self) {
+        if let Credit::Writing(generation, seq) = self.credit {
+            self.credit = Credit::Waiting(generation, seq);
+        }
+    }
+
+    pub(super) fn wake_after(&self) -> Duration {
+        // Rounding up to a polling tick undershoots the frame rate.
+        if (self.still || self.paused) && !self.seeking {
+            Duration::from_millis(50)
+        } else if self.credit != Credit::Free {
+            Duration::from_millis(20)
+        } else if let Some(remaining) = self.next.checked_duration_since(Instant::now()) {
+            remaining.min(Duration::from_millis(20))
+        } else {
+            Duration::from_millis(4)
+        }
+    }
+
+    pub(super) fn next_record(&mut self) -> Result<Option<String>> {
+        if self.startup == Startup::Loading {
+            return Ok(None);
+        }
+        if self.startup == Startup::Announce {
+            self.startup = Startup::Ready;
+            return Ok(Some(
+                json!({
+                    "v": 1, "event": "ready", "generation": self.generation,
+                    "cols": self.view.columns(), "rows": self.view.rows(),
+                    "workers": self.workers, "fps": self.fps, "cells": self.cells,
+                    "hwdec_requested": self.decoder.option(),
+                    "hwdec": self.engine.active_decoder(),
+                    "renderer": "sw", "still": self.still, "audio": self.engine.audio_output(),
+                })
+                .to_string(),
+            ));
+        }
+        // A backend selected at startup can fall back during playback.
+        let recheck = !self.still && !self.paused && Instant::now() >= self.next_decoder_check;
+        if std::mem::take(&mut self.state_pending) || recheck {
+            self.next_decoder_check = Instant::now() + Duration::from_secs(1);
+            return Ok(Some(
+                json!({
+                    "v": 1, "event": "state", "generation": self.generation,
+                    "cols": self.view.columns(), "rows": self.view.rows(),
+                    "paused": self.paused, "ended": self.ended, "seeking": self.seeking,
+                    "hwdec": self.engine.active_decoder(),
+                })
+                .to_string(),
+            ));
+        }
+        if std::mem::take(&mut self.end_pending) {
+            return Ok(Some(
+                json!({"v": 1, "event": "end", "generation": self.generation}).to_string(),
+            ));
+        }
+        self.next_frame()
+    }
+
+    fn next_frame(&mut self) -> Result<Option<String>> {
+        if self.seeking || self.credit != Credit::Free || Instant::now() < self.next {
+            return Ok(None);
+        }
+        let Some(frame) = self.engine.take_frame() else {
+            return Ok(None);
+        };
+        let start = Instant::now();
+        let drawing = self.view.draw(Surface {
+            width: frame.width(),
+            height: frame.height(),
+            stride: frame.stride,
+            rgb0: frame.rgb0(),
+        })?;
+        self.conversion_us += start.elapsed().as_micros() as u64;
+        self.seq += 1;
+        self.credit = Credit::Writing(self.generation, self.seq);
+        self.next = start + Duration::from_secs_f64(1. / self.fps as f64);
+        self.peak_bytes = self.peak_bytes.max(drawing.len());
+        Ok(Some(format!(
+            "F {} {}\t{}",
+            self.generation, self.seq, drawing
+        )))
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if std::env::var_os("MEDIA_NVIM_STATS").is_some() {
+            let stats = self.engine.stats();
+            let workers = self.engine.workers();
+            eprintln!(
+                "{}",
+                json!({
+                    "updates": stats.updates, "replaced": stats.replaced,
+                    "render_us": stats.render_us, "conversion_us": self.conversion_us,
+                    "frames": self.seq, "peak_drawing_bytes": self.peak_bytes,
+                    "video_workers": workers.video,
+                    "audio_workers": workers.audio,
+                    "scaler_workers": workers.scaler,
+                })
+            );
+        }
+    }
+}

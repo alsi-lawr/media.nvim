@@ -1,0 +1,100 @@
+local Helper = require('media.helper')
+local View = require('media.view')
+local M = {}
+local active
+
+local function report(message)
+  vim.notify('media.nvim: ' .. message, vim.log.levels.ERROR)
+end
+
+local function close(s, reason, exiting)
+  if active ~= s then return end
+  active = nil
+  if s.helper then s.helper:stop(exiting) end
+  s.view:close(exiting)
+  if reason then report(reason) end
+end
+
+function M.close()
+  if active then close(active) end
+end
+
+local function change(s, request)
+  s.generation = s.generation + 1
+  request.generation = s.generation
+  s.helper:send(request)
+end
+
+local function resize(s)
+  if active ~= s or not s.view:owns_window() then return end
+  local cols, rows = s.view:resize()
+  if not s.helper or not s.helper.ready or (s.cols == cols and s.rows == rows) then return end
+  s.cols, s.rows = cols, rows
+  change(s, { op = 'resize', cols = cols, rows = rows })
+end
+
+local function frame(s, generation, seq, drawing)
+  if not s.helper.ready or generation < 1 or generation > s.generation or seq < 1 then
+    return close(s, 'invalid frame')
+  end
+  if seq <= s.last then return end
+  if s.pending then return close(s, 'helper exceeded frame credit') end
+  s.last, s.pending = seq, true
+  vim.schedule(function()
+    if active ~= s then return end
+    if not s.view:owns_window() then return close(s) end
+    if generation == s.generation then
+      local ok, err = pcall(s.view.draw, s.view, drawing)
+      if not ok then return close(s, tostring(err)) end
+    end
+    -- A stale frame retires exactly its own credit without painting.
+    s.pending = false
+    s.helper:send({ op = 'credit', generation = generation, seq = seq })
+  end)
+end
+
+local function launch(s, path, options)
+  s.cols, s.rows = s.view:open({
+    close = function() close(s) end,
+    exit = function() close(s, nil, true) end,
+    resize = function() resize(s) end,
+    pause = function()
+      if active == s and s.helper and s.helper.ready then s.helper:send({ op = 'pause' }) end
+    end,
+    seek = function(seconds)
+      if active == s and s.helper and s.helper.ready then change(s, { op = 'seek', seconds = seconds }) end
+    end,
+  })
+  s.helper = Helper.start(options.helper, {
+    fail = function(message) close(s, message) end,
+    frame = function(...) frame(s, ...) end,
+    status = function(data)
+      s.view:status(data)
+      if data.event == 'ready' then resize(s) end
+    end,
+  })
+  s.helper:send({
+    op = 'open', path = path, cols = s.cols, rows = s.rows,
+    workers = options.workers, fps = options.fps, cells = options.cells,
+    -- Older v1 helpers reject unknown fields. Only send the opt-in.
+    hwdec = options.hwdec or nil,
+  })
+  return s.view.buf
+end
+
+function M.open(path, config)
+  if type(path) ~= 'string' or path == '' or path:match('^%a[%w+.-]*://') then
+    return report('expected a local path')
+  end
+  if vim.env.TERM == 'dumb' then return report('unsupported terminal') end
+  path = vim.fn.fnamemodify(path, ':p')
+  if vim.fn.executable(config.helper) ~= 1 then return report('missing helper ' .. config.helper) end
+  M.close()
+  local s = { view = View.new(config.cells), generation = 1, last = 0 }
+  active = s
+  local ok, result = pcall(launch, s, path, config)
+  if not ok then return close(s, tostring(result)) end
+  return result
+end
+
+return M

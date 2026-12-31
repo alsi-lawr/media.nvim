@@ -45,11 +45,8 @@ for foot. A pass means the Neovim UI ran, found `:Media`, reported its
 columns and rows and exited. The check prints diagnostics on failure.
 Keep `TMPDIR` short enough for Unix socket paths.
 
-All 12 launch checks passed on NixOS. The list covers Alacritty, Kitty,
-WezTerm, Ghostty, foot, Xfce Terminal (VTE), Konsole, xterm, st, urxvt,
-Contour and Zutty. Use the exact binary names from `--list`. Launching
-alone does not verify true colour, half-block rendering or video delivery.
-For example, Zutty reported unsupported Neovim escape sequences.
+Use the exact binary names from `--list`. To check true colour and
+half-block output, run the [synthetic drawing test](pattern.md).
 
 The [playback benchmark](../BENCHMARK.md) also needs a systemd user
 session with delegated cgroup v2 CPU and memory controllers. Its audio
