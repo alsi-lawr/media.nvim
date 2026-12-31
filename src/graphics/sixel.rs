@@ -28,7 +28,7 @@ pub(super) fn draw(src: Surface<'_>, _id: u32, _cols: usize, _rows: usize) -> St
             for (x, p) in row.as_chunks::<4>().0.iter().enumerate() {
                 let i = usize::from((p[0] & 0xe0) | ((p[1] >> 3) & 0x1c) | (p[2] >> 6));
                 planes[i * width + x] |= 1 << bit;
-                ends[i] = x + 1;
+                ends[i] = ends[i].max(x + 1);
             }
         }
 
@@ -92,6 +92,20 @@ mod tests {
         assert!(out.contains("#28;2;0;100;0#"));
         assert!(out.contains("#224;2;100;0;0#"));
         assert!(out.ends_with("#255;2;100;100;100#3?~$#224~-#28@$#224?@\x1b\\"));
+    }
+
+    #[test]
+    fn shorter_rows_preserve_the_right_edge_and_clear_it_before_the_next_band() {
+        let red = [255, 0, 0, 0];
+        let blue = [0, 0, 255, 0];
+        let mut pixels = vec![red, red];
+        pixels.extend([red, blue].repeat(5));
+        pixels.extend([blue, blue].repeat(5));
+        pixels.extend([blue, red]);
+
+        // The right column is red only on the first and last scanlines.
+        let out = frame(2, 12, 8, pixels.as_flattened());
+        assert!(out.ends_with("#3?}$#224~@-#3~^$#224?_\x1b\\"));
     }
 
     #[test]
