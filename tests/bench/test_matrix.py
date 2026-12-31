@@ -145,13 +145,24 @@ class RunnerTest(unittest.TestCase):
                 self.assertEqual(text.count("| OS |"), 1)
                 self.assertNotIn("logical", text)
                 self.assertTrue(text.rstrip().endswith("|"))
-                for folder in (out, run):
-                    self.assertEqual(list(folder.glob("*.md")), [folder / "report.md"])
-                (out / "report.md").unlink()
+                self.assertEqual(list(run.glob("*.md")), [run / "report.md"])
+                self.assertEqual(list(out.glob("*.md")), [out / "README.md"])
+                (out / "README.md").unlink()
                 benchmark.refresh(run, "stock")
-                self.assertEqual((out / "report.md").read_text(), text)
+                self.assertEqual((out / "README.md").read_text(), text)
                 self.assertEqual((run / "report.md").read_text(), text)
-                self.assertEqual(list(out.glob("*.md")), [out / "report.md"])
+
+    def test_refresh_preserves_unrelated_readme(self):
+        with TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run-test"
+            run.mkdir()
+            readme = run.parent / "README.md"
+            readme.write_text("# Project\n")
+            saved = {"system": {"os": "Linux", "cpu": "test", "gpu": {}}, "trials": []}
+            (run / "summary.json").write_text(json.dumps(saved))
+            with self.assertRaises(FileExistsError):
+                benchmark.refresh(run, None)
+            self.assertEqual(readme.read_text(), "# Project\n")
 
     def test_late_retry_after_calibration_timeout(self):
         original = {"terminal": "st", "path": "st-Half", "profile": "Half", "failure": "timeout"}

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from tempfile import mkdtemp
 
-from markdown import system, write_report
+from markdown import LATEST, system, write_report
 from metrics import summarize
 
 PROFILES = {"SW": ("max", "software"), "Half": ("50", "software"), "HW": ("max", "hardware")}
@@ -88,13 +88,6 @@ def choose_attempt(trial, late):
     return late
 
 
-def publish(run, host, trials):
-    write_report(run, host, trials)
-    temp = run / ".report.md"
-    temp.write_text((run / "report.md").read_text())
-    temp.replace(run.parent / "report.md")
-
-
 def refresh(run, credit, retry=False):
     saved = json.loads((run / "summary.json").read_text())
     if credit:
@@ -116,9 +109,9 @@ def refresh(run, credit, retry=False):
         elif retry and "initial" not in trial:
             saved["trials"][index] = retry_insufficient(folder, trial)
             if "initial" in saved["trials"][index] or "retry" in trial:
-                publish(run, saved["system"], saved["trials"])
-    publish(run, saved["system"], saved["trials"])
-    print("Report:", run.parent / "report.md")
+                write_report(run, saved["system"], saved["trials"])
+    write_report(run, saved["system"], saved["trials"])
+    print("Report:", run.parent / LATEST)
 
 
 def run_matrix(out, terminals, profiles, widths, source, start, credit=None):
@@ -148,8 +141,8 @@ def run_matrix(out, terminals, profiles, widths, source, start, credit=None):
                 trial = retry_insufficient(folder, playback(folder, terminal, profile))
                 trials.append(trial)
                 print(width, terminal, profile, trial.get("failure", "complete"), flush=True)
-                publish(run, host, trials)
-    print("Report:", out / "report.md")
+                write_report(run, host, trials)
+    print("Report:", out / LATEST)
     return int(any("failure" in t for t in trials))
 
 

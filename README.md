@@ -87,7 +87,7 @@ Hold a seek key to repeat it. If the duration is unknown, each step is one secon
 
 - [Configuration and playback](tests/editor.md)
 - [Build and terminal checks](tests/terminals.md)
-- [Terminal benchmarks](benchmarks/terminal-playback.md)
+- [Cell renderer benchmarks](benchmarks/) · [Run the benchmark](benchmarks/terminal-playback.md)
 
 ## Development
 

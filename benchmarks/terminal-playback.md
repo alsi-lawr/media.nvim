@@ -34,7 +34,7 @@ Keep the subject below the top fifteenth of the frame.
    nix develop -c python3 -B tests/bench/benchmark.py --input benchmarks/input/face.mp4
    ```
 
-2. Open `benchmarks/report.md`.
+2. Open the [benchmark results](README.md).
 3. See the [report key](measurements.md).
 
 ## Test options
@@ -47,7 +47,7 @@ Keep the subject below the top fifteenth of the frame.
 | `--width` | Select a width in pixels (3840, 2560, 1920 or 1280). |
 | `--terminal` | Select a terminal from `nix develop -c media-term --list`. |
 | `--profile` | Select a [profile](measurements.md#playback-profiles). |
-| `--output PATH` | Change the output directory. |
+| `--output PATH` | Write the run and its `README.md` to another directory. |
 | `--credit TEXT` | Record the source credit in `summary.json`. |
 
 For more than one size, repeat `--width`.
@@ -57,7 +57,7 @@ Use the same procedure for terminals and profiles.
 
 The test prints the run directory after `Raw data`.
 Each `benchmarks/run-*` directory has its own `report.md`.
-The report command updates that file and the latest report without playback.
+The report command updates that file and `benchmarks/README.md` without playback.
 
 1. Set `run` to the run directory.
 2. Run the report command.

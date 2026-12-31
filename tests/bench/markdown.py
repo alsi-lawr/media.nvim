@@ -8,6 +8,9 @@ from pathlib import Path
 
 from telemetry import Gpu
 
+LATEST = "README.md"
+TITLE = "# Cell renderer playback on a 4K display"
+
 
 def system():
     cpu = Path("/proc/cpuinfo").read_text().split("\n\n")
@@ -100,7 +103,7 @@ def render(host, trials):
     cpu = re.sub(r"\s+\d+-Core Processor$", "", host["cpu"])
     gpu = host["gpu"]
     rows = [
-        "# Video playback on a 4K display",
+        TITLE,
         "",
         "| System | Configuration |",
         "|---|---|",
@@ -153,7 +156,15 @@ def render(host, trials):
     return "\n".join(rows) + "\n"
 
 
-def write_report(directory, host, trials):
-    summary = directory / "summary.json"
+def write_report(run, host, trials):
+    summary = run / "summary.json"
     summary.write_text(json.dumps({"system": host, "trials": trials}, indent=2))
-    (directory / "report.md").write_text(render(host, trials))
+    report = render(host, trials)
+    (run / "report.md").write_text(report)
+
+    latest = run.parent / LATEST
+    if latest.exists() and not latest.read_text().startswith(TITLE + "\n"):
+        raise FileExistsError(f"Refusing to overwrite an unrelated {latest}")
+    temp = run / ".README.md"
+    temp.write_text(report)
+    temp.replace(latest)
