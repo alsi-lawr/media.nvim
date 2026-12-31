@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img" aria-labelledby="title">
+  <title id="title">media.nvim</title>
+  <rect x="5" y="5" width="150" height="150" rx="32" fill="#14142c" stroke="#454466" stroke-width="2"/>
+  <circle cx="31" cy="29" r="4" fill="#ff5c87"/>
+  <circle cx="45" cy="29" r="4" fill="#ffbc6a"/>
+  <circle cx="59" cy="29" r="4" fill="#52caba"/>
+  <clipPath id="play">
+    <path d="M52 51Q52 39 63 45L122 79Q132 85 122 91L63 125Q52 131 52 119Z"/>
+  </clipPath>
+  <g clip-path="url(#play)">
+    <path fill="#fff4ac" d="M52 42h80v17H52z"/>
+    <path fill="#ffae67" d="M52 61h80v15H52z"/>
+    <path fill="#ff6389" d="M52 78h80v15H52z"/>
+    <path fill="#af81e4" d="M52 95h80v15H52z"/>
+    <path fill="#55c6ca" d="M52 112h80v17H52z"/>
+  </g>
+</svg>
