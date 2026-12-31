@@ -7,6 +7,8 @@ local function note(kind, value)
 end
 vim.notify = function(message) note('error', message) end
 vim.opt.runtimepath:prepend('.')
+-- Leave one row for the viewer timeline and one for the command line.
+vim.o.laststatus = 0
 vim.o.termguicolors = true
 local send = api.nvim_chan_send
 api.nvim_chan_send = function(chan, frame)

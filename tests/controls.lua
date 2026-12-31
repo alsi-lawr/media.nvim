@@ -4,6 +4,19 @@ local api = vim.api
 local media = require('media')
 local root = assert(vim.env.MEDIA_FIXTURES) .. '/'
 local helper = assert(vim.env.MEDIA_HELPER)
+local host = api.nvim_get_current_win()
+local explorer
+
+local function check_layout(scale)
+  local split = vim.fn.getwininfo(host)[1]
+  local width = math.floor(split.width * scale)
+  local height = math.floor((split.height - 1) * scale)
+  local row = split.winrow - 1 + split.winbar + math.floor((split.height - 1 - height) / 2)
+  local col = split.wincol - 1 + math.floor((split.width - width) / 2)
+  assert(api.nvim_win_get_width(0) == width and api.nvim_win_get_height(0) == height)
+  assert(vim.deep_equal(api.nvim_win_get_position(0), { row, col }))
+  assert(col > api.nvim_win_get_width(explorer))
+end
 
 local function wait(condition)
   assert(vim.wait(3000, condition, 5), 'viewer did not update')
@@ -71,7 +84,8 @@ local function dragged()
   press('L')
   wait(function() return vim.b.media_loop and bar():find('LOOP') end)
   press('q')
-  assert(#api.nvim_list_wins() == 1)
+  assert(api.nvim_get_current_win() == host and #api.nvim_list_wins() == 2)
+  api.nvim_win_close(explorer, true)
   remap()
 end
 
@@ -100,29 +114,42 @@ end
 local function paused()
   wait(function() return vim.b.media_paused end)
   press('kkkkk')
-  assert(vim.b.media_zoom == 0.5 and api.nvim_win_get_width(0) == math.floor(vim.o.columns / 2))
+  assert(vim.b.media_zoom == 0.5)
+  check_layout(0.5)
   vim.o.columns, vim.o.lines = 160, 52
   api.nvim_exec_autocmds('VimResized', {})
-  assert(api.nvim_win_get_width(0) == 80 and api.nvim_win_get_height(0) == 25)
-  assert(vim.deep_equal(api.nvim_win_get_position(0), { 12, 40 }))
+  check_layout(0.5)
   wait(function() return bar():find('0:10') end)
   press(('k'):rep(10))
-  assert(vim.b.media_zoom == 0.2 and api.nvim_win_get_width(0) == 32)
+  assert(vim.b.media_zoom == 0.2)
+  check_layout(0.2)
   press(('j'):rep(10))
-  assert(vim.b.media_zoom == 1 and api.nvim_win_get_width(0) == 160 and api.nvim_win_get_height(0) == 50)
-  wait(function() return api.nvim_buf_get_lines(0, 49, 50, false)[1] == ('▀'):rep(160) end)
+  assert(vim.b.media_zoom == 1)
+  check_layout(1)
+  local rows, cols = api.nvim_win_get_height(0), api.nvim_win_get_width(0)
+  wait(function() return api.nvim_buf_get_lines(0, rows - 1, rows, false)[1] == ('▀'):rep(cols) end)
   assert(vim.b.media_paused)
   click_video()
   later(resumed)
 end
 
 local function test()
+  vim.cmd('topleft 20vnew')
+  explorer = api.nvim_get_current_win()
+  vim.wo.winfixwidth = true
+  api.nvim_set_current_win(host)
+  vim.wo.winbar = 'File'
   media.setup({ helper = helper, renderer = 'cell' })
   assert(media.open(root .. 'sync.mkv'))
   wait(function() return vim.b.media_loop == false and bar():find('0:10') end)
-  assert(api.nvim_win_get_width(0) == vim.o.columns and vim.b.media_zoom == 1)
-  click_video()
-  later(paused)
+  check_layout(1)
+  api.nvim_win_set_width(explorer, 26)
+  later(function()
+    check_layout(1)
+    assert(bar():find('0:10'))
+    click_video()
+    later(paused)
+  end)
 end
 
 later(test)

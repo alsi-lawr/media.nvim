@@ -28,7 +28,7 @@ if mode == 'oversized':
 sys.stdout.write('{"v":1,"event":')
 sys.stdout.flush()
 time.sleep(.025)
-print('"ready","generation":1}\n{"v":1,"event":"state"}\nF 1 1\t\x1b[Hinitial', flush=True)
+print('"ready","generation":1,"timeline":true,"duration":10}\n{"v":1,"event":"state"}\nF 1 1\t\x1b[Hinitial', flush=True)
 seq = 1
 generation = 1
 pending = False

@@ -45,9 +45,12 @@ function Timeline:update(data)
   self:draw()
 end
 
-function Timeline:resize(width, height)
+function Timeline:resize(width, height, visible)
   if not api.nvim_win_is_valid(self.win) then return end
-  api.nvim_win_set_config(self.win, { relative = 'win', win = self.parent, row = height, col = 0, width = width })
+  self.visible = visible
+  api.nvim_win_set_config(self.win, {
+    relative = 'win', win = self.parent, row = height, col = 0, width = width, hide = not visible,
+  })
   self:draw()
 end
 
@@ -56,7 +59,7 @@ function Timeline:close()
 end
 
 function Timeline:fraction(mouse, dragging)
-  if not self.start or not api.nvim_win_is_valid(self.win) then return end
+  if not self.visible or not self.start or not api.nvim_win_is_valid(self.win) then return end
   local pos = api.nvim_win_get_position(self.win)
   local col = mouse.screencol - pos[2]
   if not dragging and (mouse.screenrow ~= pos[1] + 1 or col < 1 or col > api.nvim_win_get_width(self.win)) then
@@ -73,7 +76,7 @@ function Timeline.new(parent, duration)
   self.win = api.nvim_open_win(self.buf, false, {
     relative = 'win', win = parent, row = api.nvim_win_get_height(parent), col = 0,
     width = api.nvim_win_get_width(parent), height = 1, style = 'minimal',
-    focusable = false, noautocmd = true, border = 'none',
+    focusable = false, noautocmd = true, hide = true, border = 'none',
   })
   return self
 end

@@ -5,19 +5,25 @@ local keys = require('media.keys')
 local View = {}
 View.__index = View
 
-local function geometry(cells, level)
-  local w, h = vim.o.columns, math.max(1, vim.o.lines - vim.o.cmdheight - 1)
-  local scale = math.min(1, math.sqrt(cells / (w * h))) * level / 10
-  local width = math.min(4096, cells, math.max(1, math.floor(w * scale)))
-  local height = math.min(2048, math.floor(cells / width), math.max(1, math.floor(h * scale)))
+function View:geometry()
+  -- Native renderers use screen coordinates. Exclude the split's bars and separators.
+  local host = vim.fn.getwininfo(self.host)[1]
+  -- Reserve the timeline row until the helper identifies the file.
+  local bar = (not self.ready or self.timeline ~= nil) and host.height > 1
+  local w, h = host.width, math.max(1, host.height - (bar and 1 or 0))
+  local scale = math.min(1, math.sqrt(self.cells / (w * h))) * self.level / 10
+  local width = math.min(4096, self.cells, math.max(1, math.floor(w * scale)))
+  local height = math.min(2048, math.floor(self.cells / width), math.max(1, math.floor(h * scale)))
   return {
     relative = 'editor', style = 'minimal', border = 'none', width = width, height = height,
-    col = math.floor((w - width) / 2), row = math.floor((h - height) / 2),
-  }
+    col = host.wincol - 1 + math.floor((w - width) / 2),
+    row = host.winrow - 1 + host.winbar + math.floor((h - height) / 2),
+  }, bar
 end
 
 function View.new(cells)
   return setmetatable({
+    host = api.nvim_get_current_win(),
     cells = cells,
     level = 10,
     image = vim.uv.hrtime() % 2147483646 + 1,
@@ -49,9 +55,15 @@ function View:zoom(direction)
 end
 
 function View:resize(renderer)
-  local box = geometry(self.cells, self.level)
-  api.nvim_win_set_config(self.win, box)
-  if self.timeline then self.timeline:resize(box.width, box.height) end
+  local box, bar = self:geometry()
+  local moved = not vim.deep_equal(self.box, box)
+  if moved then
+    api.nvim_win_set_config(self.win, box)
+    self.box = box
+  end
+  if self.timeline and (moved or self.timeline.visible ~= bar) then
+    self.timeline:resize(box.width, box.height, bar)
+  end
   self.renderer = renderer or self.renderer
   local area = graphics.area(self.renderer, self.image, box, self.sixel_scale, self.sixel_limit)
   local changed = not vim.deep_equal(self.area, area)
@@ -73,6 +85,7 @@ function View:status(data)
   if not self:owns_window() then return end
   local buffer = vim.b[self.buf]
   if data.event == 'ready' then
+    self.ready = true
     self.sixel_scale = data.sixel_scale
     buffer.media_hwdec_requested = data.hwdec_requested or 'unknown'
     if data.timeline and not data.still and type(data.duration) == 'number' and data.duration > 0 then
@@ -90,8 +103,9 @@ function View:status(data)
 end
 
 function View:open(bindings, actions)
-  local box = geometry(self.cells, self.level)
+  local box = self:geometry()
   self.win = api.nvim_open_win(self.buf, true, box)
+  self.box = box
   self.term = api.nvim_open_term(self.buf, {})
   vim.b[self.buf].media_renderer = self.renderer
   -- The alternate screen prevents resize reflow from creating scrollback.
@@ -116,10 +130,12 @@ function View:open(bindings, actions)
   api.nvim_create_autocmd({ 'BufWinLeave', 'BufWipeout' }, {
     buffer = self.buf, group = self.group, callback = lost,
   })
-  api.nvim_create_autocmd('WinClosed', { pattern = tostring(self.win), group = self.group, callback = lost })
+  api.nvim_create_autocmd('WinClosed', {
+    pattern = { tostring(self.win), tostring(self.host) }, group = self.group, callback = lost,
+  })
   api.nvim_create_autocmd('TabLeave', { group = self.group, callback = lost })
   api.nvim_create_autocmd('VimLeavePre', { group = self.group, callback = actions.exit })
-  api.nvim_create_autocmd('VimResized', { group = self.group, callback = actions.resize })
+  api.nvim_create_autocmd({ 'VimResized', 'WinResized' }, { group = self.group, callback = actions.resize })
   return box.width, box.height
 end
 

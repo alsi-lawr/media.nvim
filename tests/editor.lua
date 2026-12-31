@@ -153,7 +153,7 @@ if vim.env.MEDIA_FIXTURES then
     wait(function() return #submissions > count end)
     wait(function()
       local rows = api.nvim_buf_get_lines(real, 0, -1, false)
-      if #rows ~= dims[2] - 2 then return false end
+      if #rows ~= api.nvim_win_get_height(0) or #rows ~= dims[2] - 3 then return false end
       for _, row in ipairs(rows) do
         if row ~= ('▀'):rep(dims[1]) then return false end
       end

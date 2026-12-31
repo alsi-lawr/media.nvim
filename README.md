@@ -58,8 +58,9 @@ If the terminal does not confirm support for a requested protocol, the viewer us
 
 ## Controls
 
-The viewer fills the available space. Press `k` to shrink it or `j` to enlarge it.
-The viewer keeps the same proportion when you resize the terminal. The whole image stays visible.
+The viewer fills the window where you opened the file. Other splits stay visible.
+Press `k` to shrink the viewer or `j` to enlarge it. It keeps the same proportion
+when you resize the split or terminal.
 
 | Default | `keys` option | Action |
 |---|---|---|

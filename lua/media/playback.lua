@@ -32,6 +32,7 @@ end
 
 local function resize(s, renderer)
   if active ~= s or not s.view:owns_window() then return end
+  if not vim.api.nvim_win_is_valid(s.view.host) then return close(s) end
   local cols, rows, spec, changed = s.view:resize(renderer)
   if not s.helper or not s.helper.ready or (not changed and s.cols == cols and s.rows == rows) then return end
   s.cols, s.rows = cols, rows

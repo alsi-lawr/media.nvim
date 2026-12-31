@@ -1,5 +1,7 @@
 -- Run by run.py inside the terminal under test.
 vim.opt.runtimepath:prepend('.')
+-- Leave one row for the viewer timeline and one for the command line.
+vim.o.laststatus = 0
 local log = assert(io.open(vim.env.MEDIA_LOG, 'w'))
 local function event(name, data)
   log:write(vim.json.encode({ vim.uv.hrtime() / 1e9, name, data }), '\n')
