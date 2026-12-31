@@ -35,7 +35,7 @@ Keep the subject below the top fifteenth of the frame.
    ```
 
 2. Open `benchmarks/report.md`.
-3. For the limits of each measurement, see [Playback measurements](measurements.md).
+3. See the [report key](measurements.md).
 
 ## Test options
 
@@ -44,7 +44,7 @@ Keep the subject below the top fifteenth of the frame.
 | `--input PATH` | Select a local video. |
 | `--synthetic` | Replace `--input PATH` with this option for an offline test pattern. |
 | `--start 2.5` | Start 2.5 seconds into the video. |
-| `--width` | Select a source width from the [video sizes](measurements.md#video-sizes). |
+| `--width` | Select a width in pixels (3840, 2560, 1920 or 1280). |
 | `--terminal` | Select a terminal from `nix develop -c media-term --list`. |
 | `--profile` | Select a [profile](measurements.md#playback-profiles). |
 | `--output PATH` | Change the output directory. |
@@ -66,7 +66,7 @@ The report command updates that file and the latest report without playback.
    nix develop -c python3 -B tests/bench/benchmark.py --report "$run"
    ```
 
-For a [retry](measurements.md#retries), use the original system and build.
+For a retry, use the original system and build.
 Add `--retry-insufficient` to the report command.
 
 ## Report checks
