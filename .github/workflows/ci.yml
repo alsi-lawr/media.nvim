@@ -39,6 +39,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name linux-x86_64
-          gh release create "$GITHUB_REF_NAME" media-nvim-linux-x86_64 \
-            --verify-tag --title "$GITHUB_REF_NAME" \
-            --notes "Install with vim.pack or lazy.nvim. Both download the Linux x86-64 helper automatically. Requires libmpv 0.42 or later."
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" media-nvim-linux-x86_64 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" media-nvim-linux-x86_64 \
+              --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "Install with vim.pack or lazy.nvim. Both download the Linux x86-64 helper automatically. Requires libmpv 0.42 or later."
+          fi
