@@ -58,9 +58,9 @@ Hold a seek key to repeat it. If the duration is unknown, each step is one secon
 
 <div align="center">
 
-<img src="docs/assets/portrait.png" alt="A woman facing the camera in the media.nvim viewer">
+<img src="docs/assets/portrait.webp" alt="media.nvim playing a video of a woman facing the camera">
 
-<p>Video by <a href="https://www.pexels.com/video/a-woman-looking-at-the-camera-7048987/">Artem Podrez</a>.</p>
+<p>Video by <a href="https://www.pexels.com/video/a-woman-looking-at-the-camera-7048987/">Artem Podrez</a> · <a href="docs/vhs/README.md">VHS tape</a></p>
 
 </div>
 
