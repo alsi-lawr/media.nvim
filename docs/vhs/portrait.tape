@@ -3,11 +3,17 @@ Output target/portrait-frames/
 Require nvim
 Set Shell bash
 Set Theme "Catppuccin Mocha"
+Set WindowBar ColorfulRight
+Set WindowBarSize 16
+Set BorderRadius 9
+Set Padding 0
+Set Margin 40
+Set MarginFill "docs/vhs/window-shadow.png"
 Set FontFamily "DejaVu Sans Mono"
 Set FontSize 13
 Set LineHeight 1.08
-Set Columns 120
-Set Rows 36
+Set Width 1070
+Set Height 682
 Set CursorBlink false
 Set Framerate 20
 Set TypingSpeed 65ms
@@ -21,7 +27,10 @@ Show
 Type "face.mp4"
 Sleep 300ms
 Enter
-Sleep 7s
+Sleep 3s
+# The screenshot makes VHS export its window bar and corner mask.
+Screenshot target/portrait.png
+Sleep 4s
 Type "q"
 Sleep 500ms
 Hide
