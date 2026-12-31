@@ -13,33 +13,40 @@ for playback and draws each frame with coloured half blocks.
 
 ## Installation
 
-Tested on Linux with Neovim 0.13 and a true-colour terminal. The native helper needs a Rust toolchain
-with support for the 2024 edition, a C linker, pkg-config and the libmpv development files
-(mpv 0.42, client API 2.6).
+Use Neovim 0.13 or later on x86-64 Linux with glibc 2.34 or later, a true-colour terminal,
+`curl` and the libmpv runtime (mpv 0.42 or later).
+On NixOS, enable `programs.nix-ld` and add `pkgs.mpv-unwrapped` to `programs.nix-ld.libraries`.
 
-Build the helper from the repository root. The [Nix shell](tests/terminals.md) includes the build tools.
+Both configurations select the [latest release](https://github.com/alsi-lawr/media.nvim/releases/latest)
+and download its prebuilt helper on install and update.
 
-```sh
-cargo build --release --locked
-```
-
-With [lazy.nvim](https://github.com/folke/lazy.nvim), set `dir` to your local checkout.
+### lazy.nvim
 
 ```lua
 {
-	dir = vim.fn.expand("~/dev/media.nvim"),
+	"alsi-lawr/media.nvim",
+	version = "*",
 	lazy = false,
-	opts = {
-		auto = true,
-	},
+	opts = { auto = true },
 }
 ```
+
+### vim.pack
+
+```lua
+vim.pack.add({
+	{ src = "https://github.com/alsi-lawr/media.nvim", version = vim.version.range("*") },
+})
+require("media").setup({ auto = true })
+```
+
+## Usage
 
 With `auto = true`, open a supported local file with `nvim clip.mp4` or `:edit photo.jpg`.
 Load the plugin at startup so it can intercept the file before Neovim reads it as text.
 
 Automatic playback is off by default. You can always use `:Media clip.mp4`.
-For hardware video decoding, add `hwdec = true` to `opts`.
+For hardware video decoding, set `hwdec = true` alongside `auto`.
 
 ## Controls
 

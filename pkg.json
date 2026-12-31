@@ -1,0 +1,8 @@
+{
+  "name": "media.nvim",
+  "version": "0.1.0",
+  "scripts": {
+    "install": "build.lua",
+    "update": "build.lua"
+  }
+}

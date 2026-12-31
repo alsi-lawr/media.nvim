@@ -15,3 +15,30 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32
       - run: nix develop --no-update-lock-file .#ci -c bash tests/ci.sh
+      - name: Check release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version pkg.json)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: linux-x86_64
+          path: target/media-nvim-linux-x86_64
+          if-no-files-found: error
+
+  release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish helper
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name linux-x86_64
+          gh release create "$GITHUB_REF_NAME" media-nvim-linux-x86_64 \
+            --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "Install with vim.pack or lazy.nvim. Both download the Linux x86-64 helper automatically. Requires libmpv 0.42 or later."
