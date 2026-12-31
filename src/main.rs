@@ -316,7 +316,7 @@ impl Wire {
 
     fn run(&mut self) -> Result<()> {
         loop {
-            let mut timeout = -1;
+            let mut timeout = None;
             if let Some(s) = &mut self.session {
                 s.events()?;
                 if self.record.is_empty()
@@ -325,13 +325,21 @@ impl Wire {
                     self.record = record;
                     self.record.push('\n');
                 }
-                timeout = if (s.still || s.paused) && !s.seeking {
-                    50
+                // Wake on the actual frame deadline. Rounding each wait up
+                // to a polling tick would turn a 30 fps source into ~27 fps.
+                let delay = if (s.still || s.paused) && !s.seeking {
+                    Duration::from_millis(50)
                 } else if s.debt.is_some() {
-                    20
+                    Duration::from_millis(20)
+                } else if let Some(remaining) = s.next.checked_duration_since(Instant::now()) {
+                    remaining.min(Duration::from_millis(20))
                 } else {
-                    4
+                    Duration::from_millis(4)
                 };
+                timeout = Some(libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: delay.subsec_nanos().into(),
+                });
             }
             let mut fds = [
                 libc::pollfd {
@@ -350,7 +358,10 @@ impl Wire {
                 },
             ];
             // Both descriptors remain owned by the process for its lifetime.
-            if unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) } < 0 {
+            let wait = timeout
+                .as_ref()
+                .map_or(std::ptr::null(), std::ptr::from_ref);
+            if unsafe { libc::ppoll(fds.as_mut_ptr(), 2, wait, std::ptr::null()) } < 0 {
                 let err = io::Error::last_os_error();
                 if err.kind() == io::ErrorKind::Interrupted {
                     continue;
