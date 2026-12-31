@@ -1,9 +1,11 @@
 local playback = require('media.playback')
 local auto = require('media.auto')
+local keys = require('media.keys')
 local M = {}
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 local defaults = {
   renderer = 'auto',
+  keys = keys.resolve({}),
   helper = root .. '/target/release/media-nvim', workers = 1, fps = 30, cells = 1920, hwdec = false, auto = false,
 }
 local maxima = { workers = 4, fps = 30, cells = 4096 }
@@ -27,6 +29,8 @@ function M.setup(options)
     if name == 'hwdec' or name == 'auto' then
       assert(type(value) == 'boolean', 'media.' .. name .. ' must be a boolean')
       next_config[name] = value
+    elseif name == 'keys' then
+      next_config.keys = keys.resolve(value)
     elseif name == 'renderer' then
       next_config.renderer = renderer(value)
     elseif name == 'helper' then

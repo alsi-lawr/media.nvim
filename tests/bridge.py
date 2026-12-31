@@ -1,4 +1,5 @@
 """Run with python3 tests/bridge.py path/to/media-nvim path/to/fixtures."""
+import base64
 import fcntl
 import json
 import os
@@ -173,6 +174,102 @@ class Bridge(unittest.TestCase):
         self.send('resize', cols=80, rows=24, generation=2, graphics=dict(large, kind='sixel'))
         self.send('credit', generation=1, seq=1)
         self.assertIn(b'"1;1;640;384#', self.wait('frame', generation=2)['data'])
+        self.stop()
+
+    def test_still_zoom(self):
+        graphics = dict(kind='kitty', width=80, height=48, id=37)
+        ready = self.start('still.png', graphics=graphics)
+        self.assertIs(ready['zoom'], True)
+        self.assertTrue(ready['still'])
+        original = self.wait('frame', generation=1, seq=1)
+
+        def zoom(frame, steps, scale):
+            generation = frame['generation'] + abs(steps)
+            self.child.stdin.write(b''.join(control('zoom', direction=1 if steps > 0 else -1,
+                generation=i) for i in range(frame['generation']+1, generation+1)))
+            self.wait('state', generation=generation, zoom=scale)
+            self.send('credit', generation=frame['generation'], seq=frame['seq'])
+            result = self.wait('frame', generation=generation, seq=frame['seq']+1)
+            self.assertIn(b's=80,v=48,', result['data'])
+            return result
+
+        # At half scale the coloured rectangle must be centered in black space.
+        small = zoom(original, -5, .5)
+        rgb = b''.join(base64.b64decode(chunk.split(b';', 1)[1])
+                       for chunk in small['data'].split(b'\x1b\\') if chunk)
+        self.assertEqual(len(rgb), 80 * 48 * 3)
+        lit = [i for i in range(80*48) if max(rgb[3*i:3*i+3]) > 64]
+        xs, ys = [i % 80 for i in lit], [i // 80 for i in lit]
+        self.assertAlmostEqual(min(xs)+max(xs), 79, delta=2)
+        self.assertAlmostEqual(min(ys)+max(ys), 47, delta=2)
+        self.assertAlmostEqual(max(ys)-min(ys)+1, 24, delta=1)
+        large = zoom(small, 13, 4)
+        self.assertNotEqual(large['data'], original['data'])
+        self.assertEqual(zoom(large, -8, 1)['data'], original['data'])
+        self.stop()
+
+    def test_paused_timeline_and_zoom(self):
+        self.assertIs(self.start()['timeline'], True)
+        self.wait('frame', generation=1)
+        self.send('pause')
+        self.wait('state', paused=True)
+        self.child.stdin.write(b''.join(control('seekto', fraction=f, generation=i)
+                                       for i, f in enumerate([.2, .8, .425], 2)))
+        paused = self.wait('state', generation=4, seeking=False, paused=True)
+        self.assertAlmostEqual(paused['position'], 4.25, delta=.05)
+        self.send('credit', generation=1, seq=1)
+        original = self.wait('frame', generation=4, seq=2)
+        self.send('zoom', generation=5, direction=1)
+        zoom = self.wait('state', generation=5, paused=True)
+        self.assertAlmostEqual(zoom['zoom'], 2**.25)
+        self.assertEqual(zoom['position'], paused['position'])
+        self.send('zoom', generation=4, direction=1)
+        self.send('credit', generation=5, seq=2)
+        self.no_frame()
+        self.send('credit', generation=4, seq=2)
+        larger = self.wait('frame', generation=5, seq=3)
+        self.assertEqual(larger['data'].count('▀'.encode()), 1920)
+        self.assertNotEqual(larger['data'], original['data'])
+        self.send('zoom', generation=6, direction=-1)
+        self.send('credit', generation=5, seq=3)
+        self.assertEqual(self.wait('frame', generation=6)['data'], original['data'])
+        self.send('zoom', generation=7, direction=-1)
+        self.send('resize', generation=8, cols=40, rows=12)
+        self.send('seekto', generation=9, fraction=0)
+        state = self.wait('state', generation=9, paused=True, seeking=False)
+        self.assertAlmostEqual(state['zoom'], 2**(-.25))
+        self.assertAlmostEqual(state['position'], 0, delta=.05)
+        self.assertEqual((state['cols'], state['rows']), (40, 12))
+        self.stop()
+
+    def test_timeline_and_loop(self):
+        self.assertIs(self.start('silent.mp4')['looping'], True)
+        self.wait('frame', generation=1)
+        # Progress must keep ticking while a slow consumer holds frame credit.
+        positions = [self.wait('state', looping=False)['position'] for _ in range(3)]
+        self.assertLess(positions[0], positions[1])
+        self.assertLess(positions[1], positions[2])
+        self.assertLess(positions[2] - positions[0], 1.25)
+        self.send('seekto', generation=2, fraction=1)
+        self.wait('end')
+        self.send('loop', enabled=True)
+        replay = self.wait('state', looping=True, paused=False, seeking=False, ended=False)
+        self.assertLess(replay['position'], .5)
+        self.send('seekto', generation=3, fraction=.8)
+        near_end = self.wait('state', generation=3, seeking=False, looping=True)
+        self.assertGreater(near_end['position'], 1.5)
+        for _ in range(8):
+            state = self.record()
+            self.assertEqual(state['event'], 'state')
+            self.assertFalse(state['ended'] or state['paused'])
+            if state['position'] < .5:
+                break
+        else:
+            self.fail('loop did not restart')
+        self.send('pause')
+        paused = self.wait('state', paused=True)
+        self.send('loop', enabled=False)
+        self.wait('state', looping=False, paused=True, position=paused['position'])
         self.stop()
 
     def check_steps(self, filename, duration):

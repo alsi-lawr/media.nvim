@@ -1,5 +1,7 @@
 local api = vim.api
 local graphics = require('media.graphics')
+local Timeline = require('media.timeline')
+local keys = require('media.keys')
 local View = {}
 View.__index = View
 
@@ -9,7 +11,7 @@ local function geometry(cells)
   local width = math.min(cells, math.max(1, math.floor(w * scale)))
   local height = math.min(2048, math.floor(cells / width), math.max(1, math.floor(h * scale)))
   return {
-    relative = 'editor', style = 'minimal', width = width, height = height,
+    relative = 'editor', style = 'minimal', border = 'none', width = width, height = height,
     col = math.floor((w - width) / 2), row = math.floor((h - height) / 2),
   }
 end
@@ -32,6 +34,7 @@ function View:close(exiting)
   if self.area then graphics.clear(self.area) end
   api.nvim_del_augroup_by_id(self.group)
   if exiting then return end
+  if self.timeline then self.timeline:close() end
   if self:owns_window() then pcall(api.nvim_win_close, self.win, true) end
   if api.nvim_buf_is_valid(self.buf) then pcall(api.nvim_buf_delete, self.buf, { force = true }) end
 end
@@ -39,6 +42,7 @@ end
 function View:resize(renderer)
   local box = geometry(self.cells)
   api.nvim_win_set_config(self.win, box)
+  if self.timeline then self.timeline:resize(box.width, box.height) end
   self.renderer = renderer or self.renderer
   local area = graphics.area(self.renderer, self.image, box)
   local changed = not vim.deep_equal(self.area, area)
@@ -61,13 +65,20 @@ function View:status(data)
   local buffer = vim.b[self.buf]
   if data.event == 'ready' then
     buffer.media_hwdec_requested = data.hwdec_requested or 'unknown'
+    if data.timeline and not data.still and type(data.duration) == 'number' and data.duration > 0 then
+      self.timeline = Timeline.new(self.win, self.buf, data.duration, self.seek, self.scrub)
+    end
+  elseif data.event == 'state' then
+    if self.timeline then self.timeline:update(data) end
+    buffer.media_zoom = data.zoom
+    buffer.media_loop = data.looping
   end
   if data.hwdec ~= nil or data.event == 'ready' then
     buffer.media_hwdec = type(data.hwdec) == 'string' and data.hwdec or 'unknown'
   end
 end
 
-function View:open(actions)
+function View:open(bindings, actions)
   local box = geometry(self.cells)
   self.win = api.nvim_open_win(self.buf, true, box)
   self.term = api.nvim_open_term(self.buf, {})
@@ -76,13 +87,16 @@ function View:open(actions)
   api.nvim_chan_send(self.term, '\027[?1049h')
   vim.bo[self.buf].bufhidden = 'wipe'
 
-  local function map(key, action)
-    vim.keymap.set('n', key, action, { buffer = self.buf, silent = true, nowait = true })
-  end
-  map('q', actions.close)
-  map('<Space>', actions.pause)
-  for _, key in ipairs({ 'h', '<Left>' }) do map(key, function() actions.step(-1) end) end
-  for _, key in ipairs({ 'l', '<Right>' }) do map(key, function() actions.step(1) end) end
+  self.scrub, self.seek = bindings.scrub, actions.seek
+  keys.apply(self.buf, bindings, {
+    close = actions.close,
+    pause = actions.pause,
+    zoom_in = function() actions.zoom(1) end,
+    zoom_out = function() actions.zoom(-1) end,
+    loop = actions.loop,
+    seek_back = function() actions.step(-1) end,
+    seek_forward = function() actions.step(1) end,
+  })
 
   local function lost()
     vim.schedule(actions.close)

@@ -45,6 +45,14 @@ for _, invalid in ipairs({ { auto = 1 }, { fps = 0 }, { workers = 1.5 }, { cells
   assert(not pcall(media.setup, invalid))
 end
 
+for _, invalid in ipairs({
+  { loop = true }, { keys = true }, { keys = { zoom = 'z' } }, { keys = { pause = '' } },
+  { keys = { seek_back = {} } }, { keys = { close = 'j' } }, { keys = { scrub = 'up' } },
+  { keys = { pause = '<LeftMouse>' } },
+}) do
+  assert(not pcall(media.setup, invalid))
+end
+
 media.setup({ helper = helper, hwdec = true, workers = 999, fps = 999, cells = 99999 })
 local path = './with space % #.jpg'
 vim.cmd('Media ' .. vim.fn.fnameescape(path))
@@ -131,8 +139,9 @@ vim.fn.chansend = saved_send
 assert(not api.nvim_buf_is_valid(failed) and errors[#errors]:find('failed to send open'))
 
 if vim.env.MEDIA_FIXTURES then
-  media.setup({ helper = vim.env.MEDIA_HELPER, hwdec = true })
+  media.setup({ helper = vim.env.MEDIA_HELPER, hwdec = true, keys = { scrub = false } })
   local real = open(vim.env.MEDIA_FIXTURES .. '/sync.mkv')
+  assert(vim.fn.maparg('<LeftMouse>', 'n', false, true).buffer ~= 1)
   assert(vim.b[real].media_hwdec_requested == 'auto-copy')
   assert(vim.b[real].media_hwdec == 'no')
   press('<Space>')

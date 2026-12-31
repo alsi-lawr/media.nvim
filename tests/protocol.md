@@ -10,6 +10,9 @@ valid at any time. A malformed command exits with an error.
 | open | path, cols, rows, optional workers, fps, cells, hwdec, graphics | Absolute local regular file and requested viewport. Initial generation 1. |
 | pause | | Toggle playback. |
 | seek | seconds, generation | Nonzero signed 32-bit relative offset. Rapid requests accumulate while a seek is in progress. |
+| seekto | fraction, generation | Seek to a fraction of the duration from 0 to 1. |
+| zoom | direction, generation | Zoom in (1) or out (-1). Four steps double or halve the scale. |
+| loop | enabled | Set repeat for the current video. Use a boolean. |
 | resize | cols, rows, generation, optional graphics | Fit to a new viewport, including when paused. |
 | step | direction, generation | Move 1% of the duration. Use -1 for back and 1 for forward. |
 | credit | generation, seq | Retire exactly one matching frame after submission or discard. |
@@ -18,7 +21,7 @@ valid at any time. A malformed command exits with an error.
 Dimensions and limits are positive 32-bit integers. The helper defaults
 to 1 video decoder worker, 30 presentations per second and 1,920 cells.
 Higher requests clamp at 4, 30 and 4,096 respectively. Increase generation
-on every step, seek or resize. Older or equal generations for these commands
+on every step, seek, seekto, zoom or resize. Older or equal generations for these commands
 are ignored. Sequence numbers increase across generations, starting at 1.
 
 Stdout records end with LF. Cell records can use up to 196,704 bytes
@@ -28,10 +31,15 @@ Accumulate fragments and split coalesced lines. JSON records include
 
 | event | Fields |
 |---|---|
-| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio, duration, graphics |
-| state | generation, cols, rows, paused, ended, seeking, hwdec, position |
+| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio, duration, graphics, zoom, looping, timeline |
+| state | generation, cols, rows, paused, ended, seeking, hwdec, position, zoom, looping |
 | end | generation. Media ended and remains open for seeking. |
 | error | message. A partial frame or broken pipe may instead end with a nonzero exit and stderr diagnostic. |
+
+The ready flags `zoom`, `looping` and `timeline` indicate support for `zoom`, `loop`
+and `seekto`, respectively. In state events, `zoom` is the scale (0.5 to 4) and
+`looping` is a boolean. Playback starts at scale 1 with repeat off. The helper
+reports position about four times a second during playback with a known duration.
 
 Duration and position use seconds. A null value indicates an unknown
 time. A step uses one second if the duration is unknown.

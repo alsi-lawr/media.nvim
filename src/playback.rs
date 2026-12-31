@@ -26,6 +26,9 @@ pub(super) enum Command {
         graphics: Option<Graphics>,
     },
     Pause,
+    Loop {
+        enabled: bool,
+    },
     Resize {
         cols: u32,
         rows: u32,
@@ -36,7 +39,15 @@ pub(super) enum Command {
         seconds: i32,
         generation: u64,
     },
+    SeekTo {
+        fraction: f64,
+        generation: u64,
+    },
     Step {
+        direction: i8,
+        generation: u64,
+    },
+    Zoom {
         direction: i8,
         generation: u64,
     },
@@ -72,13 +83,17 @@ pub(super) struct Session {
     engine: Engine,
     view: Viewport,
     graphics: Option<Graphics>,
+    zoom_log2: f64,
     cells: usize,
     fps: u32,
     workers: u8,
     decoder: Decoder,
+    active_decoder: Option<String>,
     next_decoder_check: Instant,
+    next_position_check: Instant,
     startup: Startup,
     paused: bool,
+    looping: bool,
     still: bool,
     ended: bool,
     state_pending: bool,
@@ -144,13 +159,17 @@ impl Session {
             engine,
             view,
             graphics,
+            zoom_log2: 0.0,
             cells,
             fps,
             workers: if automatic { 0 } else { workers },
             decoder,
+            active_decoder: None,
             next_decoder_check: Instant::now(),
+            next_position_check: Instant::now(),
             startup: Startup::Loading,
             paused: false,
+            looping: false,
             still: false,
             ended: false,
             state_pending: false,
@@ -173,15 +192,18 @@ impl Session {
     }
 
     fn seek(&mut self, seconds: f64, generation: u64) -> Result<()> {
+        // Preserve fractional steps when the paused frame timestamp is rounded.
+        let start = self.target.or_else(|| self.position()).unwrap_or(0.0);
+        self.seek_to(destination(start, seconds, self.duration), generation)
+    }
+
+    fn seek_to(&mut self, target: f64, generation: u64) -> Result<()> {
         self.generation = generation;
         self.state_pending = true;
         if self.still {
             return Ok(());
         }
-        // A paused decoder reports a frame timestamp. Keep the exact target so
-        // sub-frame steps accumulate and a reversal at either limit is immediate.
-        let start = self.target.or_else(|| self.position()).unwrap_or(0.0);
-        let target = destination(start, seconds, self.duration);
+        // Keep only the most recent target while a seek is in flight.
         self.target = Some(target);
         if self.seeking {
             self.queued_seek = true;
@@ -207,6 +229,19 @@ impl Session {
                 self.engine.pause(self.paused)?;
                 self.state_pending = true;
             }
+            Command::Loop { enabled } => {
+                if !self.still {
+                    self.engine.loop_file(enabled)?;
+                    self.looping = enabled;
+                    if enabled && self.ended {
+                        self.end_pending = false;
+                        self.seek_to(0.0, self.generation)?;
+                        self.paused = false;
+                        self.engine.pause(false)?;
+                    }
+                }
+                self.state_pending = true;
+            }
             Command::Resize {
                 cols,
                 rows,
@@ -229,6 +264,20 @@ impl Session {
                 }
                 self.seek(f64::from(seconds), generation)?;
             }
+            Command::SeekTo {
+                fraction,
+                generation,
+            } if generation > self.generation => {
+                if !(0.0..=1.0).contains(&fraction) {
+                    return Err("invalid seek fraction".into());
+                }
+                if let Some(duration) = self.duration {
+                    self.seek_to(fraction * duration, generation)?;
+                } else {
+                    self.generation = generation;
+                    self.state_pending = true;
+                }
+            }
             Command::Step {
                 direction,
                 generation,
@@ -238,7 +287,24 @@ impl Session {
                 }
                 self.seek(step(self.duration, direction), generation)?;
             }
-            Command::Seek { .. } | Command::Step { .. } | Command::Resize { .. } => {}
+            Command::Zoom {
+                direction,
+                generation,
+            } if generation > self.generation => {
+                if !matches!(direction, -1 | 1) {
+                    return Err("invalid zoom direction".into());
+                }
+                // mpv scales about the center by 2^video-zoom, without resizing the surface.
+                self.zoom_log2 = (self.zoom_log2 + f64::from(direction) / 4.0).clamp(-1.0, 2.0);
+                self.engine.zoom(self.zoom_log2)?;
+                self.generation = generation;
+                self.state_pending = true;
+            }
+            Command::Seek { .. }
+            | Command::SeekTo { .. }
+            | Command::Step { .. }
+            | Command::Zoom { .. }
+            | Command::Resize { .. } => {}
             _ => return Err("unexpected operation".into()),
         }
         Ok(())
@@ -310,31 +376,45 @@ impl Session {
         }
         if self.startup == Startup::Announce {
             self.startup = Startup::Ready;
+            self.active_decoder = self.engine.active_decoder();
+            self.next_decoder_check = Instant::now() + Duration::from_secs(1);
             return Ok(Some(
                 json!({
                     "v": 1, "event": "ready", "generation": self.generation,
                     "cols": self.view.columns(), "rows": self.view.rows(),
                     "workers": self.workers, "fps": self.fps, "cells": self.cells,
                     "hwdec_requested": self.decoder.option(),
-                    "hwdec": self.engine.active_decoder(),
+                    "hwdec": self.active_decoder,
                     "duration": self.duration,
                     "graphics": true,
+                    "zoom": true,
+                    "timeline": true,
+                    "looping": true,
                     "renderer": "sw", "still": self.still, "audio": self.engine.audio_output(),
                 })
                 .to_string(),
             ));
         }
+        let now = Instant::now();
+        let playing = !self.still && !self.paused && !self.ended;
         // A backend selected at startup can fall back during playback.
-        let recheck = !self.still && !self.paused && Instant::now() >= self.next_decoder_check;
-        if std::mem::take(&mut self.state_pending) || recheck {
-            self.next_decoder_check = Instant::now() + Duration::from_secs(1);
+        if playing && now >= self.next_decoder_check {
+            self.active_decoder = self.engine.active_decoder();
+            self.next_decoder_check = now + Duration::from_secs(1);
+            self.state_pending = true;
+        }
+        let tick = playing && self.duration.is_some() && now >= self.next_position_check;
+        if std::mem::take(&mut self.state_pending) || tick {
+            self.next_position_check = now + Duration::from_millis(250);
             return Ok(Some(
                 json!({
                     "v": 1, "event": "state", "generation": self.generation,
                     "cols": self.view.columns(), "rows": self.view.rows(),
                     "position": self.position(),
+                    "zoom": self.zoom_log2.exp2(),
+                    "looping": self.looping,
                     "paused": self.paused, "ended": self.ended, "seeking": self.seeking,
-                    "hwdec": self.engine.active_decoder(),
+                    "hwdec": self.active_decoder,
                 })
                 .to_string(),
             ));

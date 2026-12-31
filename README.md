@@ -58,16 +58,33 @@ If the terminal does not confirm support for a requested protocol, the viewer us
 
 ## Controls
 
-These Normal mode keys apply only in the viewer.
+These Normal mode mappings apply only in the viewer.
 
-| Key | Action |
-|---|---|
-| `Space` | Pause or resume |
-| `h` or `←` | Seek back 1% of the video length |
-| `l` or `→` | Seek forward 1% of the video length |
-| `q` | Close the viewer |
+| Default | `keys` option | Action |
+|---|---|---|
+| `Space` | `pause` | Pause or resume |
+| `h` or `←` | `seek_back` | Seek back 1% |
+| `l` or `→` | `seek_forward` | Seek forward 1% |
+| `j` / `k` | `zoom_in` / `zoom_out` | Zoom in or out around the centre (0.5× to 4×) |
+| `L` | `loop` | Toggle repeat for this video |
+| Left mouse button | `scrub` | Click or drag the progress bar to seek |
+| `q` | `close` | Close the viewer |
 
-Hold a seek key to repeat it. If the duration is unknown, each step is one second.
+Hold a seek key to repeat it. If the duration is unknown, each step is one second
+and the progress bar stays hidden. Use `:set mouse=a` if mouse input is off.
+
+Set `keys` in your plugin options. A key or list replaces the defaults for that action.
+Use `false` to disable a mapping. For `scrub`, use `"left"`, `"middle"`, `"right"` or `false`.
+
+```lua
+keys = {
+	zoom_in = "+",
+	zoom_out = "-",
+	loop = "r",
+	close = { "q", "<Esc>" },
+	scrub = "right",
+},
+```
 
 ## Preview
 

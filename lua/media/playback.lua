@@ -71,7 +71,7 @@ local function frame(s, generation, seq, drawing)
 end
 
 local function launch(s, path, options)
-  s.cols, s.rows = s.view:open({
+  s.cols, s.rows = s.view:open(options.keys, {
     close = function() close(s) end,
     exit = function() close(s, nil, true) end,
     resize = function() resize(s) end,
@@ -83,15 +83,29 @@ local function launch(s, path, options)
         change(s, { op = 'step', direction = direction })
       end
     end,
+    zoom = function(direction)
+      if active == s and s.zoom then change(s, { op = 'zoom', direction = direction }) end
+    end,
+    loop = function()
+      if active ~= s or not s.can_loop then return end
+      s.looping = not s.looping
+      s.helper:send({ op = 'loop', enabled = s.looping })
+    end,
+    seek = function(fraction)
+      if active == s then change(s, { op = 'seekto', fraction = fraction }) end
+    end,
   })
   s.helper = Helper.start(options.helper, {
     fail = function(message) close(s, message) end,
     frame = function(...) frame(s, ...) end,
     status = function(data)
+      if data.event == 'state' and data.generation and data.generation < s.generation then return end
       s.view:status(data)
       if data.event == 'ready' then
         s.still = data.still
         s.graphics = data.graphics
+        s.zoom = data.zoom
+        s.can_loop = data.looping and not s.still
         resize(s)
         M.renderer(s.mode)
       end

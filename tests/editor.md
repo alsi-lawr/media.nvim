@@ -25,6 +25,11 @@ require('media').setup({
   workers = 1,  -- video decoder threads, maximum 4
   fps = 30,     -- presentations per second, maximum 30
   cells = 1920, -- displayed character cells, maximum 4096
+  keys = {
+    close = 'q', pause = '<Space>', loop = 'L',
+    seek_back = { 'h', '<Left>' }, seek_forward = { 'l', '<Right>' },
+    zoom_in = 'j', zoom_out = 'k', scrub = 'left',
+  },
   -- helper = '/absolute/path/to/media-nvim',
 })
 ```
@@ -41,13 +46,13 @@ The automatic viewer checks these extensions without regard to case.
 The automatic viewer keeps a protected buffer behind the floating window.
 New files and remote paths keep their normal handlers.
 
-Press Space to pause or resume. Press `h` or Left to seek backward.
-Press `l` or Right to seek forward. Each repeat moves 1% of the video
-duration, or one second if the duration is unknown. Still images ignore
-these keys. Press `q` to close. These mappings belong only to the viewer
-buffer. Opening another file replaces the viewer. Leaving the tab or
-closing the viewer stops playback. The Lua equivalent is
-`require('media').close()`.
+See [Controls](../README.md#controls) to change or disable a viewer mapping.
+Four zoom steps double or halve the scale. Check `b:media_zoom` for the current scale.
+Each video starts with repeat off. When you enable repeat, the progress bar shows
+`LOOP` if there is room. Check `b:media_loop` for the current setting.
+
+Opening another file replaces the viewer. Leaving the tab or closing the viewer
+stops playback. To close it from Lua, call `require('media').close()`.
 
 Use `:MediaRenderer sixel` or `require('media').renderer('sixel')` to switch
 without restarting playback. This selection also applies to subsequent files
