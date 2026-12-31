@@ -34,7 +34,7 @@ impl Drop for Client {
 impl Client {
     pub(super) fn new(
         path: &Path,
-        workers: u8,
+        workers: Option<u8>,
         decoder: Decoder,
         null_audio: bool,
     ) -> Result<Self> {
@@ -49,7 +49,7 @@ impl Client {
         if !file.metadata().map_err(|e| e.to_string())?.is_file() {
             return Err("not a regular file".into());
         }
-        if !(1..=MAX_WORKERS).contains(&workers) {
+        if workers.is_some_and(|n| !(1..=MAX_WORKERS).contains(&n)) {
             return Err("invalid decoder worker count".into());
         }
         let handle = unsafe { mpv_create() };
@@ -94,7 +94,8 @@ impl Client {
             ("vo", "libmpv"),
             // The SW render API needs CPU-readable frames, even with GPU decoding.
             ("hwdec", decoder.option()),
-            ("vd-lavc-threads", &workers.to_string()),
+            // Zero delegates the thread count to the video decoder.
+            ("vd-lavc-threads", &workers.unwrap_or(0).to_string()),
             ("ad-lavc-threads", "1"),
             ("zimg-threads", "1"),
             ("zimg-dither", "no"),

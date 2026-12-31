@@ -6,6 +6,10 @@
   outputs = { nixpkgs, ... }:
     let
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      terminals = with pkgs; [
+        alacritty kitty wezterm ghostty foot xfce4-terminal
+        kdePackages.konsole xterm st rxvt-unicode contour zutty
+      ];
     in
     {
       devShells.x86_64-linux.default = pkgs.mkShell {
@@ -14,10 +18,13 @@
           neovim luaPackages.luacheck python3 ffmpeg pulseaudio
           systemd dbus procps sysstat fontconfig dejavu_fonts mesa-demos
           xorg-server xvfb-run xauth xdotool xwininfo xwd weston wayland-utils xwayland
+        ] ++ terminals;
 
-          alacritty kitty wezterm ghostty foot xfce4-terminal
-          kdePackages.konsole xterm st rxvt-unicode contour zutty
-        ];
+        MEDIA_BENCH_VERSIONS = builtins.concatStringsSep ", " (
+          map (pkg: "${pkg.pname} ${pkg.version}") (
+            (with pkgs; [ neovim mpv-unwrapped mesa xorg-server ]) ++ terminals
+          )
+        );
 
         MEDIA_X11 = "${pkgs.libx11}/lib/libX11.so.6";
         shellHook = ''

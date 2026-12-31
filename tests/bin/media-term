@@ -31,7 +31,7 @@ def run(name, args, home, probe=False):
                XDG_DATA_HOME=home + "/.local/share", LANG="C.UTF-8")
     for key in ("NVIM", "WEZTERM_UNIX_SOCKET", "KITTY_LISTEN_ON", "XDG_CONFIG_DIRS"):
         env.pop(key, None)
-    command = [name, *COMMANDS[name], *args]
+    command = [name, *COMMANDS[name], "env", f"HOME={home}", *args]
     if "DISPLAY" in env and "XAUTHORITY" not in env:
         env["XAUTHORITY"] = str(Path.home() / ".Xauthority")
     if probe:
@@ -49,8 +49,8 @@ def run(name, args, home, probe=False):
         command = ["xvfb-run", "-a", "-w", "0.5", "-s", "-screen 0 1280x800x24",
                    "timeout", "-k", "2", "15", *command]
         with open(Path(home) / "log", "wb") as log:
-            return sp.run(command, env=env, stdout=log, stderr=sp.STDOUT)
-    return sp.run(command, env=env)
+            return sp.run(command, check=False, env=env, stdout=log, stderr=sp.STDOUT)
+    return sp.run(command, check=False, env=env)
 
 
 def check():

@@ -102,6 +102,7 @@ impl Session {
         if workers == 0 || fps == 0 {
             return Err("workers and fps must be positive".into());
         }
+        let automatic = std::env::var("MEDIA_NVIM_BENCH_AUTO_THREADS").as_deref() == Ok("1");
         let cells = (cells.unwrap_or(DEFAULT_CELLS as u32) as usize).min(MAX_CELLS);
         let view = Viewport::fit(cols, rows, cells)?;
         let decoder = if hwdec {
@@ -112,7 +113,7 @@ impl Session {
         let engine = Engine::open(
             &path,
             size(view)?,
-            workers,
+            (!automatic).then_some(workers),
             decoder,
             std::env::var_os("MEDIA_NVIM_NULL_AUDIO").is_some(),
         )?;
@@ -121,7 +122,7 @@ impl Session {
             view,
             cells,
             fps,
-            workers,
+            workers: if automatic { 0 } else { workers },
             decoder,
             next_decoder_check: Instant::now(),
             startup: Startup::Loading,

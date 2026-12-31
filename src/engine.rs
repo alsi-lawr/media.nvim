@@ -49,11 +49,11 @@ impl Engine {
     pub fn open(
         path: &Path,
         size: Size,
-        workers: u8,
+        workers: impl Into<Option<u8>>,
         decoder: Decoder,
         null_audio: bool,
     ) -> Result<Self> {
-        let client = Client::new(path, workers, decoder, null_audio)?;
+        let client = Client::new(path, workers.into(), decoder, null_audio)?;
         let render = Worker::start(&client, size)?;
         let engine = Self { render, client };
         engine.client.load()?;

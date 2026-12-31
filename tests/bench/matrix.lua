@@ -12,7 +12,7 @@ local send = api.nvim_chan_send
 api.nvim_chan_send = function(chan, frame)
   send(chan, frame)
   if #frame > 100 then
-    note('sent', frame:match('\027%[5;1H(.-)\027%[6;1H'))
+    note('sent', frame:match('\027%[2;1H(.-)\027%[3;1H'))
   end
 end
 
@@ -62,11 +62,12 @@ local function live()
     note('start', vim.fn.jobpid(id))
     return id
   end
+  note('open', vim.fn.getpid())
   media.open(vim.env.MEDIA_CLIP)
   vim.defer_fn(function()
     media.close()
     vim.defer_fn(function() vim.cmd('qa!') end, 450)
-  end, 5500)
+  end, tonumber(vim.env.MEDIA_PLAY_MS))
 end
 
 vim.schedule(function()

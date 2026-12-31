@@ -7,6 +7,8 @@ import re
 
 
 def decode(bits):
+    if len(bits) != 20 or any(bit not in (0, 1) for bit in bits):
+        return None
     if bits[:2] != [1, 0] or bits[-2:] != [0, 1]:
         return None
     if any(a + b != 1 for a, b in zip(bits[2:10], bits[10:18])):
@@ -17,14 +19,20 @@ def decode(bits):
 
 def submitted(row):
     # The first block continues the white run at the end of the previous row.
-    colors = [1]
+    color = 1
     cells = []
+    if not isinstance(row, str):
+        return None
     for part in row.split("\x1b["):
         if "m" in part:
             sgr, part = part.split("m", 1)
-            colors.append(int(sgr.split(";")[-1]) > 128)
-        cells.extend([int(colors[-1])] * len(part))
-    return decode(cells[3::6])
+            if not re.fullmatch(r"38;2;\d+;\d+;\d+;48;2;\d+;\d+;\d+", sgr):
+                return None
+            color = int(int(sgr.split(";")[-1]) > 128)
+        if part.strip("▀"):
+            return None
+        cells.extend([color] * len(part))
+    return decode(cells[3::6]) if len(cells) == 120 else None
 
 
 class Image(c.Structure):
@@ -39,6 +47,12 @@ class Screen:
         assert self.display
         self.x.XDefaultRootWindow.restype = c.c_ulong
         self.root = c.c_ulong(self.x.XDefaultRootWindow(self.display))
+        self.desktop = (
+            self.x.XDisplayWidth(self.display, 0),
+            self.x.XDisplayHeight(self.display, 0),
+        )
+        if self.desktop != (3840, 2160):
+            raise ValueError("expected a 3840x2160 X11 root")
         self.x.XGetImage.restype = c.POINTER(Image)
 
     def close(self):
@@ -63,7 +77,7 @@ class Screen:
             ]
 
         for y in (360, 240, 140):
-            runs = spans(self.pixels(0, y, 4352, 1), 32)
+            runs = spans(self.pixels(0, y, self.desktop[0], 1), 32)
             if len(runs) == 10:
                 break
         assert len(runs) == 10, runs
@@ -74,13 +88,30 @@ class Screen:
             for i, (a, b) in enumerate(runs)
         ), runs
         top, bottom = max(
-            spans(self.pixels(start + int(3 * w), 0, 1, 2560), 120), key=lambda r: r[1] - r[0]
+            spans(self.pixels(start + int(3 * w), 0, 1, self.desktop[1]), 120),
+            key=lambda r: r[1] - r[0],
         )
         h = (bottom - top) / 34
-        self.y = round(top + h * 4.7)
+        # The last cell has a white sentinel, separate from the ten stripes.
+        width, height = round(w) * 120, round(h) * 34
+        if start + width > self.desktop[0] or top + height > self.desktop[1]:
+            raise ValueError("viewport exceeds display")
+        if (
+            abs(h - round(h)) > 0.2
+            or self.pixels(start + width - round(w / 2), top + height - round(h / 2), 1, 1)[0] < 150
+        ):
+            raise ValueError("missing lower right calibration cell")
+        self.y = round(top + h * 1.65)
         self.xs = [round(start + (i * 6 + 3) * w) for i in range(20)]
         assert self.bits() == [1, 0] * 10
-        return {"x": start, "y": top, "cell": [round(w, 2), round(h, 2)], "row": self.y}
+        return {
+            "desktop": self.desktop,
+            "pixels": [width, height],
+            "x": start,
+            "y": top,
+            "cell": [round(w, 2), round(h, 2)],
+            "row": self.y,
+        }
 
     def palette(self, geometry):
         # Capture vertical runs too, as chrome can move after the TUI starts.

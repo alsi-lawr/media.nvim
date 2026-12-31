@@ -18,7 +18,7 @@ def note(kind, value):
 
 
 def sent(frame):
-    note("sent", frame.split(b"\x1b[5;1H")[1].split(b"\x1b[6;1H")[0].decode())
+    note("sent", frame.split(b"\x1b[2;1H")[1].split(b"\x1b[3;1H")[0].decode())
 
 
 def headless():
@@ -70,6 +70,7 @@ def terminal():
     screen = "".join(f"\x1b[{i};1H{stripe}" for i in range(1, 35))
     # Separate the last stripe from a terminal's white default background.
     screen += "\x1b[35;1H\x1b[40m" + " " * 120
+    screen += "\x1b[34;120H\x1b[107m "
     print("\x1b[?25l\x1b[?7l" + screen + "\x1b[0m", end="", flush=True)
     (folder / "painted").touch()
     while not (folder / "play").exists():
@@ -77,6 +78,8 @@ def terminal():
     print("\x1b[?25h\x1b[?7h\x1b[2J\x1b[H", end="", flush=True)
     if os.environ.get("MEDIA_TERMINFO"):
         os.environ["TERM"] = os.environ["MEDIA_TERMINFO"]
+    # st resets HOME from passwd before spawning its child.
+    os.environ["HOME"] = os.environ["TMPDIR"]
     if mode != "direct":
         os.execlp(
             "nvim", "nvim", "-u", "NONE", "-i", "NONE", "-n", "-c", "luafile tests/bench/matrix.lua"
