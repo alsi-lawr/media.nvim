@@ -1,5 +1,8 @@
 # Playback measurements
 
+See [the 4K terminal comparison](MATRIX.md) for measurements across 12
+terminals, timed replays and separate GPU rendering and decoding tests.
+
 On 31 December 2026, both terminals showed **29.8–30.0 visible updates/s**
 at the default 30 fps limit. The last visible change after pressing Space
 occurred within 74 ms. Across the default runs, the image trailed the

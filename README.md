@@ -122,7 +122,8 @@ for CPU cost and visible delivery on one system.
   [demuxer allowlist](src/engine.rs) and the installed codecs.
 - The helper decodes source frames even at small display sizes. Large or
   demanding inputs can exceed the resources of a slower computer.
-  [Benchmark results](BENCHMARK.md) cover a generated 640×360 clip and
-  two terminals under shared CPU quotas, plus a separate 4K decode test.
+  [Playback measurements](BENCHMARK.md) cover a 640×360 clip and audio
+  sync. The [4K comparison](MATRIX.md) measures 12 terminals and isolates
+  the cost of decoding, Neovim and terminal drawing under shared CPU quotas.
 - The [protocol](tests/protocol.md), [renderer](tests/pattern.md) and
   [editor](tests/editor.md) checks can run separately.
