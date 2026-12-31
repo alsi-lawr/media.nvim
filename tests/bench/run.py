@@ -1,4 +1,4 @@
-"""One isolated terminal playback pass. See BENCHMARK.md for dependencies."""
+"""One isolated audio and video pass. See benchmarks/audio-sync.md."""
 
 import ctypes as c
 import json

@@ -169,7 +169,7 @@ def main():
         help="retry missing observations from an older run",
     )
     parser.add_argument("--start", type=float, default=0, help="first source second")
-    parser.add_argument("--output", type=Path, default=Path("target/benchmark-4k"))
+    parser.add_argument("--output", type=Path, default=Path("benchmarks"))
     parser.add_argument("--terminal", choices=terminals, action="append")
     parser.add_argument("--profile", choices=PROFILES, action="append")
     parser.add_argument("--width", type=int, choices=WIDTHS, action="append")

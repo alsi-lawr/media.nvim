@@ -4,8 +4,11 @@ Run `nix develop` from the checkout on x86-64 Linux with flakes enabled.
 The first run downloads the pinned Nix packages. Cargo also needs access
 to the crates in `Cargo.lock` or a populated cache. The shell provides
 Rust 2024 tooling, the C linker, mpv development files and Neovim. The
-helper links to the packaged libmpv. `MEDIA_X11` identifies libX11 for
-the benchmark's Python observer.
+helper links to the packaged libmpv.
+
+The `build.rs` script uses `pkg-config` to check `mpv.pc` for client API
+version 2.6 or later. It gives Cargo the native library search paths.
+The `libmpv2-sys` crate requests the mpv library.
 
 ## Build and test
 
@@ -52,8 +55,9 @@ Keep `TMPDIR` short enough for Unix socket paths.
 Use the exact binary names from `--list`. To check true colour and
 half-block output, run the [synthetic drawing test](pattern.md).
 
-The [playback benchmark](../BENCHMARK.md) also needs a systemd user
-session with delegated cgroup v2 CPU and memory controllers. Its audio
-tests start a private PulseAudio server. The shell supplies the clients,
-server and X11 measurement tools. Hardware decoding additionally needs
-host drivers and device access. The shell does not change those settings.
+## Benchmarks
+
+- [Terminal playback](../benchmarks/terminal-playback.md)
+- [Audio and video synchronization](../benchmarks/audio-sync.md)
+- [Terminal and Neovim costs](../benchmarks/render-cost.md)
+- [Playback measurements](../benchmarks/measurements.md)

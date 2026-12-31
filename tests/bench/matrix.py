@@ -1,4 +1,4 @@
-"""One isolated 4K pass. See MATRIX.md for usage and sampling limits."""
+"""One isolated 4K pass. See benchmarks/terminal-playback.md."""
 
 import argparse
 import json
