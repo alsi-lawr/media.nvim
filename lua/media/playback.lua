@@ -15,6 +15,10 @@ local function close(s, reason, exiting)
   if reason then report(reason) end
 end
 
+function M.window()
+  return active and active.view.win
+end
+
 function M.close()
   if active then close(active) end
 end
@@ -61,8 +65,10 @@ local function launch(s, path, options)
     pause = function()
       if active == s and s.helper and s.helper.ready then s.helper:send({ op = 'pause' }) end
     end,
-    seek = function(seconds)
-      if active == s and s.helper and s.helper.ready then change(s, { op = 'seek', seconds = seconds }) end
+    step = function(direction)
+      if active == s and s.helper and s.helper.ready and not s.still then
+        change(s, { op = 'step', direction = direction })
+      end
     end,
   })
   s.helper = Helper.start(options.helper, {
@@ -70,7 +76,10 @@ local function launch(s, path, options)
     frame = function(...) frame(s, ...) end,
     status = function(data)
       s.view:status(data)
-      if data.event == 'ready' then resize(s) end
+      if data.event == 'ready' then
+        s.still = data.still
+        resize(s)
+      end
     end,
   })
   s.helper:send({

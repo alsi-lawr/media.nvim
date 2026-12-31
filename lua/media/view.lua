@@ -66,8 +66,8 @@ function View:open(actions)
   end
   map('q', actions.close)
   map('<Space>', actions.pause)
-  map('<Left>', function() actions.seek(-5) end)
-  map('<Right>', function() actions.seek(5) end)
+  for _, key in ipairs({ 'h', '<Left>' }) do map(key, function() actions.step(-1) end) end
+  for _, key in ipairs({ 'l', '<Right>' }) do map(key, function() actions.step(1) end) end
 
   local function lost()
     vim.schedule(actions.close)

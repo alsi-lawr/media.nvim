@@ -65,7 +65,13 @@ impl Engine {
     }
 
     pub fn seek(&mut self, seconds: f64) -> Result<()> {
-        self.client.seek(seconds)?;
+        self.client.seek(seconds, "relative+exact")?;
+        self.render.invalidate();
+        Ok(())
+    }
+
+    pub fn seek_to(&mut self, seconds: f64) -> Result<()> {
+        self.client.seek(seconds, "absolute+exact")?;
         self.render.invalidate();
         Ok(())
     }

@@ -19,6 +19,7 @@ To override defaults, call the following before opening media.
 
 ```lua
 require('media').setup({
+  auto = false,  -- intercept local media on startup and :edit
   hwdec = false, -- request auto-copy hardware decoding when true
   workers = 1,  -- video decoder threads, maximum 4
   fps = 30,     -- presentations per second, maximum 30
@@ -29,11 +30,23 @@ require('media').setup({
 
 Each call starts from defaults. Limits must be positive integers. Oversized
 values clamp to their maxima. Use `:Media path/to/file` or
-`require('media').open(path)`. Press Space to pause or resume, the left
-or right arrow to seek five seconds and q to close. These mappings belong
-only to the viewer buffer. Opening another file replaces the viewer.
-Leaving the tab or closing the viewer stops playback. The Lua equivalent
-is `require('media').close()`.
+`require('media').open(path)`. To open local media with `:edit` or
+`nvim path/to/file`, set `auto = true` before Neovim reads the first file.
+The automatic viewer checks these extensions without regard to case.
+
+- Image extensions include PNG, JPG, JPEG, GIF, WebP, BMP and APNG
+- Video extensions include MP4, M4V, MOV, MKV, WebM, AVI, MPG, MPEG, M2TS, FLV, OGV and 3GP
+
+The automatic viewer keeps a protected buffer behind the floating window.
+New files and remote paths keep their normal handlers.
+
+Press Space to pause or resume. Press `h` or Left to seek backward.
+Press `l` or Right to seek forward. Each repeat moves 1% of the video
+duration, or one second if the duration is unknown. Still images ignore
+these keys. Press `q` to close. These mappings belong only to the viewer
+buffer. Opening another file replaces the viewer. Leaving the tab or
+closing the viewer stops playback. The Lua equivalent is
+`require('media').close()`.
 
 With a viewer focused, inspect `b:media_hwdec_requested` and
 `b:media_hwdec`. For example, `auto-copy` with `no` indicates software

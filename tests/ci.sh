@@ -17,3 +17,4 @@ python3 -B tests/bench/test_matrix.py
 luacheck lua plugin tests/bench/matrix.lua --std luajit --globals vim
 nvim -u NONE -i NONE --headless -l tests/editor.lua
 nvim -u NONE -i NONE --headless -l tests/bench/lifecycle.lua
+nvim --headless -i NONE -n -u tests/auto.lua "$MEDIA_FIXTURES/still.png"

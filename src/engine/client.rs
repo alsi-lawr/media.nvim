@@ -167,8 +167,8 @@ impl Client {
         self.command(&["set", "pause", if paused { "yes" } else { "no" }])
     }
 
-    pub(super) fn seek(&mut self, seconds: f64) -> Result<()> {
-        self.command(&["seek", &seconds.to_string(), "relative+exact"])?;
+    pub(super) fn seek(&mut self, seconds: f64, mode: &str) -> Result<()> {
+        self.command(&["seek", &seconds.to_string(), mode])?;
         self.seeking = true;
         Ok(())
     }

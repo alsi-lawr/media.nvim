@@ -11,13 +11,14 @@ valid at any time. A malformed command exits with an error.
 | pause | | Toggle playback. |
 | seek | seconds, generation | Nonzero signed 32-bit relative offset. Rapid requests accumulate while a seek is in progress. |
 | resize | cols, rows, generation | Fit to a new viewport, including when paused. |
+| step | direction, generation | Move 1% of the duration. Use -1 for back and 1 for forward. |
 | credit | generation, seq | Retire exactly one matching frame after submission or discard. |
 | stop | | Stop audio and exit. Stdin EOF and a closed output pipe also stop playback. |
 
 Dimensions and limits are positive 32-bit integers. The helper defaults
 to 1 video decoder worker, 30 presentations per second and 1,920 cells.
 Higher requests clamp at 4, 30 and 4,096 respectively. Increase generation
-on every seek or resize. Older or equal generations for these commands
+on every step, seek or resize. Older or equal generations for these commands
 are ignored. Sequence numbers increase across generations, starting at 1.
 
 Stdout carries LF-delimited records of at most 196,704 bytes including LF.
@@ -26,10 +27,16 @@ Accumulate fragments and split coalesced lines. JSON records include
 
 | event | Fields |
 |---|---|
-| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio |
-| state | generation, cols, rows, paused, ended, seeking, hwdec |
+| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio, duration |
+| state | generation, cols, rows, paused, ended, seeking, hwdec, position |
 | end | generation. Media ended and remains open for seeking. |
 | error | message. A partial frame or broken pipe may instead end with a nonzero exit and stderr diagnostic. |
+
+Duration and position use seconds. A null value indicates an unknown
+time. A step uses one second if the duration is unknown.
+The helper keeps fractional targets for paused and queued steps. It
+clamps each target to the video limits before the next step. Still
+images ignore steps. The explicit `seek` command still accepts seconds.
 
 The optional `open.hwdec` boolean defaults to false. Omit the field when
 disabled for compatibility with older v1 helpers. A true request selects

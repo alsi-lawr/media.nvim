@@ -41,7 +41,7 @@ end
 vim.fn.writefile({}, log)
 api.nvim_buf_set_lines(source, 0, -1, false, { 'preserve me' })
 local original = vim.fn.maparg('q', 'n')
-for _, invalid in ipairs({ { fps = 0 }, { workers = 1.5 }, { cells = -1 }, { bogus = 3 }, { fps = '10' }, { hwdec = 'auto' }, { hwdec = 1 } }) do
+for _, invalid in ipairs({ { auto = 1 }, { fps = 0 }, { workers = 1.5 }, { cells = -1 }, { bogus = 3 }, { fps = '10' }, { hwdec = 'auto' }, { hwdec = 1 } }) do
   assert(not pcall(media.setup, invalid))
 end
 
@@ -66,7 +66,7 @@ press('<Left>')
 wait(function() return #controls() >= 12 end)
 local requests = controls()
 assert(requests[3].op == 'pause' and requests[4].op == 'resize')
-assert(requests[7].seconds == 5 and requests[10].seconds == -5)
+assert(requests[7].op == 'step' and requests[7].direction == 1 and requests[10].direction == -1)
 assert(#submissions == 4 and submissions[4]:find('fresh%-4'))
 local seq = 1
 for _, request in ipairs(requests) do

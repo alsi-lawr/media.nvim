@@ -28,13 +28,18 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim), set `dir` to your local ch
 ```lua
 {
 	dir = vim.fn.expand("~/dev/media.nvim"),
-	cmd = "Media",
+	lazy = false,
+	opts = {
+		auto = true,
+	},
 }
 ```
 
-Run `:Media clip.mp4` or `:Media photo.jpg` from the directory that contains your file.
-Software decoding is the default. Add `opts = { hwdec = true }` to the plugin spec to request
-hardware video decoding.
+With `auto = true`, open a supported local file with `nvim clip.mp4` or `:edit photo.jpg`.
+Load the plugin at startup so it can intercept the file before Neovim reads it as text.
+
+Automatic playback is off by default. You can always use `:Media clip.mp4`.
+For hardware video decoding, add `hwdec = true` to `opts`.
 
 ## Controls
 
@@ -43,14 +48,19 @@ These Normal mode keys apply only in the viewer.
 | Key | Action |
 |---|---|
 | `Space` | Pause or resume |
-| `←` / `→` | Seek back or forward five seconds |
+| `h` or `←` | Seek back 1% of the video length |
+| `l` or `→` | Seek forward 1% of the video length |
 | `q` | Close the viewer |
+
+Hold a seek key to repeat it. If the duration is unknown, each step is one second.
 
 ## Preview
 
 <div align="center">
 
-<img src="docs/assets/sunset.png" alt="A sailboat on a lake at sunset, shown in 120 × 34 Neovim cells">
+<img src="docs/assets/portrait.png" alt="A woman facing the camera in the media.nvim viewer">
+
+<p>Video by <a href="https://www.pexels.com/video/a-woman-looking-at-the-camera-7048987/">Artem Podrez</a>.</p>
 
 </div>
 

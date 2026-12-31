@@ -53,10 +53,13 @@ def report(folder):
         for k in ["back", "forward"]
     ]
     held = [n for t, n, _, _ in frames if keys["pause"] + 0.2 < t < keys["back"]]
-    assert not held and all(n is not None for n in seek) and seek[1] - seek[0] >= 145, (
-        held,
-        seek,
-    )
+    # The source runs at 30 fps even when the presentation rate is lower.
+    expected = ready["duration"] * 30 / 100
+    previous = max((t, n) for t, n, _, _ in frames if t < keys["back"])[1]
+    assert not held and all(n is not None for n in seek), (held, seek)
+    assert seek[0] < previous and seek[0] < seek[1], (previous, seek)
+    assert abs(seek[1] - seek[0] - expected) <= 1, (expected, seek)
+    assert abs(seek[1] - previous) <= 2, (previous, seek)
     settled = max(
         (t for t, n, _, _ in frames if keys["pause"] < t < keys["back"]),
         default=keys["pause"],

@@ -116,6 +116,50 @@ class Bridge(unittest.TestCase):
         self.assertEqual(stats['frames'],3)
         self.assertGreater(stats['replaced'],3)
 
+    def check_steps(self, filename, duration):
+        self.assertAlmostEqual(self.start(filename)['duration'], duration, places=2)
+        self.wait('frame', generation=1)
+        self.send('pause')
+        self.wait('state', paused=True)
+        generation = 1
+
+        def repeat(directions, percent):
+            nonlocal generation
+            requests = []
+            for direction in directions:
+                generation += 1
+                requests.append(control('step', generation=generation, direction=direction))
+            self.child.stdin.write(b''.join(requests))
+            state = self.wait('state', generation=generation, seeking=False, paused=True)
+            self.assertAlmostEqual(state['position'], duration * percent / 100, delta=.05)
+
+        # Hold the first frame credit across rapid presses and reversals.
+        repeat([-1] * 120 + [1] * 10, 10)
+        repeat([1] * 110 + [-1] * 8, 92)
+        repeat([-1] * 10 + [1] * 4, 86)
+        for percent in range(85, 75, -1):
+            repeat([-1], percent)
+        self.send('credit', generation=1, seq=1)
+        self.wait('frame', generation=generation, seq=2)
+        self.stop()
+
+    def test_short_steps(self):
+        # One step is 20 ms, shorter than a 24 fps frame.
+        self.check_steps('silent.mp4', 2)
+
+    def test_longer_steps(self):
+        self.check_steps('sync.mkv', 10)
+
+    def test_still_step(self):
+        self.assertTrue(self.start('still.png')['still'])
+        self.wait('frame')
+        self.send('step', generation=2, direction=1)
+        self.wait('state', generation=2, seeking=False)
+        self.send('resize', generation=3, cols=30, rows=12)
+        self.send('credit', generation=1, seq=1)
+        self.wait('frame', generation=3)
+        self.stop()
+
     def test_hwdec_fallback(self):
         # FFV1 has no hardware decoder. Keep presenting and accepting controls.
         ready = self.start(hwdec=True)

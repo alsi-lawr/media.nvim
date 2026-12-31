@@ -32,6 +32,10 @@ pub(super) enum Command {
         seconds: i32,
         generation: u64,
     },
+    Step {
+        direction: i8,
+        generation: u64,
+    },
     Credit {
         generation: u64,
         seq: u64,
@@ -72,13 +76,23 @@ pub(super) struct Session {
     state_pending: bool,
     end_pending: bool,
     seeking: bool,
-    queued_seek: i32,
+    duration: Option<f64>,
+    target: Option<f64>,
+    queued_seek: bool,
     generation: u64,
     seq: u64,
     credit: Credit,
     next: Instant,
     conversion_us: u64,
     peak_bytes: usize,
+}
+
+fn step(duration: Option<f64>, direction: i8) -> f64 {
+    duration.map_or(1.0, |value| value / 100.0) * f64::from(direction)
+}
+
+fn destination(start: f64, seconds: f64, duration: Option<f64>) -> f64 {
+    (start + seconds).clamp(0.0, duration.unwrap_or(f64::MAX))
 }
 
 impl Session {
@@ -132,7 +146,9 @@ impl Session {
             state_pending: false,
             end_pending: false,
             seeking: false,
-            queued_seek: 0,
+            duration: None,
+            target: None,
+            queued_seek: false,
             generation: 1,
             seq: 0,
             credit: Credit::Free,
@@ -142,11 +158,25 @@ impl Session {
         })
     }
 
-    fn seek(&mut self, seconds: i32) -> Result<()> {
+    fn position(&self) -> Option<f64> {
+        self.engine.property(c"time-pos")?.parse().ok()
+    }
+
+    fn seek(&mut self, seconds: f64, generation: u64) -> Result<()> {
+        self.generation = generation;
+        self.state_pending = true;
+        if self.still {
+            return Ok(());
+        }
+        // A paused decoder reports a frame timestamp. Keep the exact target so
+        // sub-frame steps accumulate and a reversal at either limit is immediate.
+        let start = self.target.or_else(|| self.position()).unwrap_or(0.0);
+        let target = destination(start, seconds, self.duration);
+        self.target = Some(target);
         if self.seeking {
-            self.queued_seek = self.queued_seek.saturating_add(seconds);
+            self.queued_seek = true;
         } else {
-            self.engine.seek(seconds as f64)?;
+            self.engine.seek_to(target)?;
             self.seeking = true;
         }
         Ok(())
@@ -184,11 +214,18 @@ impl Session {
                 if seconds == 0 {
                     return Err("zero seek".into());
                 }
-                self.generation = generation;
-                self.state_pending = true;
-                self.seek(seconds)?;
+                self.seek(f64::from(seconds), generation)?;
             }
-            Command::Seek { .. } | Command::Resize { .. } => {}
+            Command::Step {
+                direction,
+                generation,
+            } if generation > self.generation => {
+                if !matches!(direction, -1 | 1) {
+                    return Err("invalid step direction".into());
+                }
+                self.seek(step(self.duration, direction), generation)?;
+            }
+            Command::Seek { .. } | Command::Step { .. } | Command::Resize { .. } => {}
             _ => return Err("unexpected operation".into()),
         }
         Ok(())
@@ -200,17 +237,31 @@ impl Session {
                 Event::Playing => {
                     if self.startup == Startup::Loading {
                         self.still = self.engine.is_still();
+                        self.duration = self
+                            .engine
+                            .property(c"duration")
+                            .and_then(|s| s.parse::<f64>().ok())
+                            .filter(|d| d.is_finite() && *d > 0.0);
                         self.startup = Startup::Announce;
                     }
                     // Serialize seek/restart pairs. No intermediate restart
                     // may paint the generation of a newer queued seek.
-                    self.seeking = false;
-                    let queued = std::mem::take(&mut self.queued_seek);
-                    if queued != 0 {
-                        self.seek(queued)?;
+                    if std::mem::take(&mut self.queued_seek) {
+                        self.engine
+                            .seek_to(self.target.expect("queued seek target"))?;
+                    } else {
+                        self.seeking = false;
+                        if !self.paused {
+                            self.target = None;
+                        }
                     }
                 }
-                Event::Paused(paused) => self.paused = paused,
+                Event::Paused(paused) => {
+                    self.paused = paused;
+                    if !paused && !self.seeking {
+                        self.target = None;
+                    }
+                }
                 Event::Ended(ended) => {
                     self.ended = ended;
                     self.end_pending = ended;
@@ -253,6 +304,7 @@ impl Session {
                     "workers": self.workers, "fps": self.fps, "cells": self.cells,
                     "hwdec_requested": self.decoder.option(),
                     "hwdec": self.engine.active_decoder(),
+                    "duration": self.duration,
                     "renderer": "sw", "still": self.still, "audio": self.engine.audio_output(),
                 })
                 .to_string(),
@@ -266,6 +318,7 @@ impl Session {
                 json!({
                     "v": 1, "event": "state", "generation": self.generation,
                     "cols": self.view.columns(), "rows": self.view.rows(),
+                    "position": self.position(),
                     "paused": self.paused, "ended": self.ended, "seeking": self.seeking,
                     "hwdec": self.engine.active_decoder(),
                 })
@@ -321,6 +374,30 @@ impl Drop for Session {
                     "audio_workers": workers.audio,
                     "scaler_workers": workers.scaler,
                 })
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{destination, step};
+
+    #[test]
+    fn step_uses_duration_or_one_second() {
+        assert_eq!(step(None, -1), -1.0);
+        assert_eq!(step(Some(2.0), 1), 0.02);
+        assert_eq!(step(Some(5400.0), -1), -54.0);
+    }
+
+    #[test]
+    fn each_repeat_clamps_before_the_next_step() {
+        let duration = Some(2.0);
+        for (start, direction, expected) in [(0.0, -1, 0.02), (2.0, 1, 1.98)] {
+            let edge = destination(start, step(duration, direction), duration);
+            assert_eq!(
+                destination(edge, step(duration, -direction), duration),
+                expected
             );
         }
     }

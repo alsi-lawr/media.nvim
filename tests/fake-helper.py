@@ -39,7 +39,7 @@ while True:
         if mode == 'hang':
             time.sleep(10)
         break
-    if op in ('seek', 'resize'):
+    if op in ('step', 'resize'):
         seq += 1
         # The last frame of the old generation arrives after the request.
         print(f'F {generation} {seq}\t\x1b[Hstale\nF {generation} {seq}\t\x1b[Hstale', flush=True)
