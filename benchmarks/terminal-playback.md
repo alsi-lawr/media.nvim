@@ -1,6 +1,6 @@
 # Terminal playback
 
-This test compares 12 terminals on a private 4K display.
+This test compares the cell renderer in 12 terminals on a private 4K display.
 Each terminal has three [decoder and CPU profiles](measurements.md#playback-profiles).
 The full test runs 144 trials, one at a time.
 

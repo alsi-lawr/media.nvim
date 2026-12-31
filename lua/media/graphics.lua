@@ -1,0 +1,91 @@
+local api = vim.api
+local M = {}
+
+function M.select(mode, id, group, apply)
+  local uis = api.nvim_list_uis()
+  if mode == 'cell' or #uis ~= 1 or not uis[1].stdout_tty then return apply('cell') end
+  if vim.env.TMUX or vim.env.STY or vim.env.TERM_PROGRAM == 'Apple_Terminal' then
+    return apply('cell')
+  end
+
+  -- DA1 advertises SIXEL as feature 4. Give a correlated Kitty reply priority.
+  local fallback = 'cell'
+  local query = ''
+  if mode ~= 'sixel' then query = ('\027_Ga=q,i=%d,s=1,v=1,f=24,t=d;AAAA\027\\'):format(id) end
+  if mode ~= 'kitty' then query = query .. '\027[c' end
+  vim.tty.request(query, {
+    chan = uis[1].chan, group = group, timeout = 150,
+    on_timeout = function() apply(fallback) end,
+  }, function(reply)
+    local image = reply:match('^\027_G[^;]*i=(%d+)[^;]*;OK')
+    if mode ~= 'sixel' and tonumber(image) == id then
+      vim.schedule(function() apply('kitty') end)
+      return true
+    end
+    local features = reply:match('^\027%[%?([%d;]+)c')
+    if mode ~= 'kitty' and features and (';' .. features .. ';'):find(';4;', 1, true) then
+      fallback = 'sixel'
+      if mode == 'sixel' then
+        vim.schedule(function() apply('sixel') end)
+        return true
+      end
+    end
+  end)
+end
+
+-- Linux TIOCGWINSZ includes pixel dimensions when the terminal supplies them.
+local function cell_size()
+  local ok, ffi = pcall(require, 'ffi')
+  if ok and ffi.os == 'Linux' then
+    ffi.cdef('int ioctl(int fd, unsigned long request, ...);')
+    local size = ffi.new('unsigned short[4]')
+    local status = ffi.C.ioctl(1, 0x5413, size)
+    if status == 0 and size[0] > 0 and size[1] > 0 and size[2] >= size[1] and size[3] >= size[0] then
+      return math.floor(size[2] / size[1]), math.floor(size[3] / size[0])
+    end
+  end
+  return 8, 16
+end
+
+function M.area(kind, id, box)
+  if kind == 'cell' then return end
+  local cw, ch = cell_size()
+  local w, h = box.width * cw, box.height * ch
+  local x, y = box.col, box.row
+  if kind == 'sixel' then
+    -- SIXEL displays at its encoded size. Kitty scales into the placement.
+    w, h = math.min(w, 640), math.min(h, 384)
+    x = x + math.floor((box.width - math.ceil(w / cw)) / 2)
+    y = y + math.floor((box.height - math.ceil(h / ch)) / 2)
+  end
+  local scale = math.min(1, 640 / w, 384 / h)
+  return {
+    x = x, y = y, cols = math.ceil(w / cw), rows = math.ceil(h / ch),
+    spec = {
+      kind = kind, id = id,
+      width = math.max(1, math.floor(w * scale)), height = math.max(1, math.floor(h * scale)),
+    },
+  }
+end
+
+local function move(x, y)
+  return ('\027[%d;%dH'):format(y + 1, x + 1)
+end
+
+function M.draw(area, drawing)
+  api.nvim_ui_send('\0277' .. move(area.x, area.y) .. drawing .. '\0278')
+end
+
+function M.clear(area)
+  if area.spec.kind == 'kitty' then
+    api.nvim_ui_send(('\027_Ga=d,d=I,i=%d,q=2\027\\'):format(area.spec.id))
+  else
+    local erase = {}
+    for y = area.y, math.min(vim.o.lines, area.y + area.rows) - 1 do
+      erase[#erase + 1] = move(area.x, y) .. ('\027[%dX'):format(area.cols)
+    end
+    api.nvim_ui_send('\0277' .. table.concat(erase) .. '\0278')
+  end
+end
+
+return M

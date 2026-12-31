@@ -43,6 +43,7 @@ local function record(helper, handlers, line)
   elseif data.event == 'ready' and not helper.ready and data.generation == 1 then
     cancel(helper.startup)
     helper.ready = true
+    if data.graphics then helper.limit = 2097152 end
     handlers.status(data)
   elseif helper.ready and data.event == 'state' then
     handlers.status(data)
@@ -52,17 +53,18 @@ local function record(helper, handlers, line)
 end
 
 function Helper.start(path, handlers)
-  local helper = setmetatable({ fail = handlers.fail }, Helper)
-  local partial, diagnostic = '', ''
+  local helper = setmetatable({ fail = handlers.fail, limit = 196704 }, Helper)
+  local parts, bytes, diagnostic = {}, 0, ''
   helper.job = vim.fn.jobstart({ path }, {
     on_stdout = function(_, lines)
       for i, part in ipairs(lines) do
         if helper.stopped then return end
-        if #partial + #part > 196704 then return helper.fail('oversized record') end
-        partial = partial .. part
+        bytes = bytes + #part
+        if bytes > helper.limit then return helper.fail('oversized record') end
+        parts[#parts + 1] = part
         if i < #lines then
-          record(helper, handlers, partial)
-          partial = ''
+          record(helper, handlers, table.concat(parts))
+          parts, bytes = {}, 0
         end
       end
     end,

@@ -9,7 +9,7 @@ An image and video viewer for Neovim.
 </div>
 
 Preview local images and play videos with sound in a floating window. media.nvim uses libmpv
-for playback and draws each frame with coloured half blocks.
+for playback. It selects Kitty graphics, SIXEL or coloured half blocks to suit your terminal.
 
 ## Installation
 
@@ -47,6 +47,14 @@ Load the plugin at startup so it can intercept the file before Neovim reads it a
 
 Automatic playback is off by default. You can always use `:Media clip.mp4`.
 For hardware video decoding, set `hwdec = true` alongside `auto`.
+
+### Renderer
+
+Use `:MediaRenderer auto`, `:MediaRenderer kitty`, `:MediaRenderer sixel` or `:MediaRenderer cell`
+to switch during playback. Check the active renderer with `:echo b:media_renderer`.
+
+Set `renderer = "auto"` (the default) to try Kitty graphics first, then SIXEL, then cells.
+If the terminal does not confirm support for a requested protocol, the viewer uses cells.
 
 ## Controls
 

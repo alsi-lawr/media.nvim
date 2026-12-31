@@ -3,10 +3,22 @@ local auto = require('media.auto')
 local M = {}
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 local defaults = {
+  renderer = 'auto',
   helper = root .. '/target/release/media-nvim', workers = 1, fps = 30, cells = 1920, hwdec = false, auto = false,
 }
 local maxima = { workers = 4, fps = 30, cells = 4096 }
-local config = defaults
+local config = vim.deepcopy(defaults)
+local renderers = { 'auto', 'kitty', 'sixel', 'cell' }
+
+local function renderer(name)
+  assert(vim.tbl_contains(renderers, name), 'media.renderer must be auto, kitty, sixel or cell')
+  return name
+end
+
+function M.renderer(name)
+  config.renderer = renderer(name)
+  playback.renderer(name)
+end
 
 function M.setup(options)
   assert(type(options) == 'table', 'media.setup expects a table')
@@ -15,6 +27,8 @@ function M.setup(options)
     if name == 'hwdec' or name == 'auto' then
       assert(type(value) == 'boolean', 'media.' .. name .. ' must be a boolean')
       next_config[name] = value
+    elseif name == 'renderer' then
+      next_config.renderer = renderer(value)
     elseif name == 'helper' then
       assert(type(value) == 'string' and value ~= '', 'media.helper must be a path')
       next_config.helper = value

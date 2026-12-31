@@ -19,6 +19,7 @@ To override defaults, call the following before opening media.
 
 ```lua
 require('media').setup({
+  renderer = 'auto', -- auto, kitty, sixel or cell
   auto = false,  -- intercept local media on startup and :edit
   hwdec = false, -- request auto-copy hardware decoding when true
   workers = 1,  -- video decoder threads, maximum 4
@@ -47,6 +48,21 @@ these keys. Press `q` to close. These mappings belong only to the viewer
 buffer. Opening another file replaces the viewer. Leaving the tab or
 closing the viewer stops playback. The Lua equivalent is
 `require('media').close()`.
+
+Use `:MediaRenderer sixel` or `require('media').renderer('sixel')` to switch
+without restarting playback. This selection also applies to subsequent files
+until you call `setup` again. Check `b:media_renderer` after the terminal replies.
+
+| Renderer | Output |
+|---|---|
+| `auto` | Prefer Kitty, then SIXEL, then cells. |
+| `kitty` | 24-bit RGB, scaled to the viewer. |
+| `sixel` | 256 colours, centred at the encoded size. |
+| `cell` | Two samples per character cell, 64 colours. |
+
+Native frames fit within 640 × 384 pixels. The viewer uses cells in tmux,
+GNU Screen and headless sessions, with multiple UIs, or when the requested
+protocol does not respond within 150 ms.
 
 With a viewer focused, inspect `b:media_hwdec_requested` and
 `b:media_hwdec`. For example, `auto-copy` with `no` indicates software

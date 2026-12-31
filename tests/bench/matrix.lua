@@ -39,7 +39,7 @@ end
 
 local function live()
   local media = require('media')
-  media.setup({helper=vim.env.MEDIA_HELPER, cells=4096, hwdec=vim.env.MEDIA_MODE=='hardware'})
+  media.setup({renderer='cell', helper=vim.env.MEDIA_HELPER, cells=4096, hwdec=vim.env.MEDIA_MODE=='hardware'})
   local spawn = vim.fn.jobstart
   vim.fn.jobstart = function(args, opts)
     local stdout, stderr = opts.on_stdout, opts.on_stderr

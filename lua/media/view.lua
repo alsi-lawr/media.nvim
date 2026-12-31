@@ -1,4 +1,5 @@
 local api = vim.api
+local graphics = require('media.graphics')
 local View = {}
 View.__index = View
 
@@ -16,6 +17,8 @@ end
 function View.new(cells)
   return setmetatable({
     cells = cells,
+    image = vim.uv.hrtime() % 2147483646 + 1,
+    renderer = 'cell',
     buf = api.nvim_create_buf(false, true),
     group = api.nvim_create_augroup('MediaViewer', {}),
   }, View)
@@ -26,19 +29,30 @@ function View:owns_window()
 end
 
 function View:close(exiting)
+  if self.area then graphics.clear(self.area) end
   api.nvim_del_augroup_by_id(self.group)
   if exiting then return end
   if self:owns_window() then pcall(api.nvim_win_close, self.win, true) end
   if api.nvim_buf_is_valid(self.buf) then pcall(api.nvim_buf_delete, self.buf, { force = true }) end
 end
 
-function View:resize()
+function View:resize(renderer)
   local box = geometry(self.cells)
   api.nvim_win_set_config(self.win, box)
-  return box.width, box.height
+  self.renderer = renderer or self.renderer
+  local area = graphics.area(self.renderer, self.image, box)
+  local changed = not vim.deep_equal(self.area, area)
+  if changed then
+    if self.area then graphics.clear(self.area) end
+    if area then api.nvim_chan_send(self.term, '\027[0m\027[2J\027[H') end
+    self.area = area
+    vim.b[self.buf].media_renderer = self.renderer
+  end
+  return box.width, box.height, area and area.spec, changed
 end
 
 function View:draw(drawing)
+  if self.area then return graphics.draw(self.area, drawing) end
   api.nvim_chan_send(self.term, drawing)
 end
 
@@ -57,6 +71,7 @@ function View:open(actions)
   local box = geometry(self.cells)
   self.win = api.nvim_open_win(self.buf, true, box)
   self.term = api.nvim_open_term(self.buf, {})
+  vim.b[self.buf].media_renderer = self.renderer
   -- The alternate screen prevents resize reflow from creating scrollback.
   api.nvim_chan_send(self.term, '\027[?1049h')
   vim.bo[self.buf].bufhidden = 'wipe'

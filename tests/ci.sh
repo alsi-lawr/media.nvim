@@ -16,6 +16,7 @@ python3 -B tests/bridge.py "$MEDIA_HELPER" "$MEDIA_FIXTURES"
 python3 -B tests/bench/test_matrix.py
 luacheck build.lua lua plugin tests/bench/matrix.lua --std luajit --globals vim
 nvim -u NONE -i NONE --headless -l tests/editor.lua
+nvim -u NONE -i NONE --headless -l tests/graphics.lua
 nvim -u NONE -i NONE --headless -l tests/bench/lifecycle.lua
 nvim --headless -i NONE -n -u tests/auto.lua "$MEDIA_FIXTURES/still.png"
 

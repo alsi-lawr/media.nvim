@@ -1,4 +1,5 @@
 use crate::Result;
+use crate::graphics::Graphics;
 use media_nvim::cells::{DEFAULT_CELLS, MAX_CELLS, Surface, Viewport};
 use media_nvim::engine::{DEFAULT_WORKERS, Decoder, Engine, Event, MAX_WORKERS, Size};
 use serde::Deserialize;
@@ -8,6 +9,7 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_FPS: u32 = 30;
 const MAX_FPS: u32 = 30;
+const MAX_RECORD: usize = 2_097_152;
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
@@ -21,11 +23,13 @@ pub(super) enum Command {
         hwdec: bool,
         fps: Option<u32>,
         cells: Option<u32>,
+        graphics: Option<Graphics>,
     },
     Pause,
     Resize {
         cols: u32,
         rows: u32,
+        graphics: Option<Graphics>,
         generation: u64,
     },
     Seek {
@@ -43,8 +47,11 @@ pub(super) enum Command {
     Stop,
 }
 
-fn size(view: Viewport) -> Result<Size> {
-    Size::new(view.columns(), view.rows() * 2)
+fn size(view: Viewport, graphics: Option<Graphics>) -> Result<Size> {
+    match graphics {
+        Some(graphics) => graphics.size(),
+        None => Size::new(view.columns(), view.rows() * 2),
+    }
 }
 
 #[derive(PartialEq)]
@@ -64,6 +71,7 @@ enum Startup {
 pub(super) struct Session {
     engine: Engine,
     view: Viewport,
+    graphics: Option<Graphics>,
     cells: usize,
     fps: u32,
     workers: u8,
@@ -105,6 +113,7 @@ impl Session {
             hwdec,
             fps,
             cells,
+            graphics,
         } = command
         else {
             return Err("expected open".into());
@@ -126,7 +135,7 @@ impl Session {
         };
         let engine = Engine::open(
             &path,
-            size(view)?,
+            size(view, graphics)?,
             (!automatic).then_some(workers),
             decoder,
             std::env::var_os("MEDIA_NVIM_NULL_AUDIO").is_some(),
@@ -134,6 +143,7 @@ impl Session {
         Ok(Self {
             engine,
             view,
+            graphics,
             cells,
             fps,
             workers: if automatic { 0 } else { workers },
@@ -200,10 +210,13 @@ impl Session {
             Command::Resize {
                 cols,
                 rows,
+                graphics,
                 generation,
             } if generation > self.generation => {
                 self.view = Viewport::fit(cols, rows, self.cells)?;
-                self.engine.resize(size(self.view)?);
+                self.graphics = graphics;
+                // A new encoder needs a fresh frame even when paused at the same size.
+                self.engine.resize(size(self.view, graphics)?);
                 self.generation = generation;
                 self.state_pending = true;
             }
@@ -305,6 +318,7 @@ impl Session {
                     "hwdec_requested": self.decoder.option(),
                     "hwdec": self.engine.active_decoder(),
                     "duration": self.duration,
+                    "graphics": true,
                     "renderer": "sw", "still": self.still, "audio": self.engine.audio_output(),
                 })
                 .to_string(),
@@ -341,21 +355,29 @@ impl Session {
             return Ok(None);
         };
         let start = Instant::now();
-        let drawing = self.view.draw(Surface {
+        let surface = Surface {
             width: frame.width(),
             height: frame.height(),
             stride: frame.stride,
             rgb0: frame.rgb0(),
-        })?;
+        };
+        let drawing = match self.graphics {
+            Some(graphics) => graphics.draw(surface, self.view),
+            None => self.view.draw(surface)?,
+        };
         self.conversion_us += start.elapsed().as_micros() as u64;
         self.seq += 1;
+        let mut record = format!("F {} {}\t", self.generation, self.seq);
+        // The pipe adds the final LF. Reserve its byte before copying large frames.
+        if record.len() + drawing.len() + 1 > MAX_RECORD {
+            return Err("frame exceeds record limit".into());
+        }
+        record.reserve_exact(drawing.len() + 1);
+        record.push_str(&drawing);
         self.credit = Credit::Writing(self.generation, self.seq);
         self.next = start + Duration::from_secs_f64(1. / self.fps as f64);
         self.peak_bytes = self.peak_bytes.max(drawing.len());
-        Ok(Some(format!(
-            "F {} {}\t{}",
-            self.generation, self.seq, drawing
-        )))
+        Ok(Some(record))
     }
 }
 

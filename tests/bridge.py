@@ -10,6 +10,7 @@ import time
 import unittest
 
 helper, fixtures = sys.argv[1], Path(sys.argv[2]).resolve()
+MAX_NATIVE = 2097152
 
 
 def control(op, **fields):
@@ -21,7 +22,8 @@ class Bridge(unittest.TestCase):
         self.child = subprocess.Popen([helper], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
             env=dict(os.environ, MEDIA_NVIM_NULL_AUDIO='1', MEDIA_NVIM_STATS='1'))
-        self.pending = b''
+        self.pending = bytearray()
+        self.max_drawing = 196640
 
     def tearDown(self):
         if self.child.poll() is None:
@@ -40,12 +42,19 @@ class Bridge(unittest.TestCase):
             if not chunk:
                 self.fail(self.child.stderr.read())
             self.pending += chunk
-            self.assertLess(len(self.pending), 196704+4096)
+            self.assertLess(len(self.pending), MAX_NATIVE+4096)
         line, self.pending = self.pending.split(b'\n', 1)
         if line.startswith(b'F '):
             header, data = line.split(b'\t')
             _, generation, seq = header.split()
-            self.assertTrue(data.endswith(b'\x1b[?7h'))
+            if data.startswith((b'\x1b_G', b'\x1bP')):
+                self.assertLessEqual(len(line)+1, MAX_NATIVE)
+                self.assertTrue(data.endswith(b'\x1b\\'))
+                self.assertNotIn(b'\x1b[', data)
+                self.max_drawing = MAX_NATIVE
+            else:
+                self.assertLessEqual(len(line)+1, 196704)
+                self.assertTrue(data.endswith(b'\x1b[?7h'))
             return dict(event='frame',generation=int(generation),seq=int(seq),data=data)
         event = json.loads(line)
         self.assertEqual(event['v'],1)
@@ -80,11 +89,12 @@ class Bridge(unittest.TestCase):
         self.assertEqual(self.child.wait(timeout=2),0)
         stats = json.loads(self.child.stderr.read())
         print('shutdown ms',round((time.monotonic()-start)*1000,1),stats)
-        self.assertLessEqual(stats['peak_drawing_bytes'],196640)
+        self.assertLessEqual(stats['peak_drawing_bytes'], self.max_drawing)
         return stats
 
     def test_backpressure(self):
         ready = self.start()
+        self.assertIs(ready['graphics'], True)
         self.assertEqual((ready['fps'], ready['workers'], ready['cells']), (30,1,1920))
         self.assertEqual(ready['hwdec_requested'], 'no')
         self.assertEqual((ready['renderer'],ready['hwdec'],ready['audio']),('sw','no','null'))
@@ -115,6 +125,55 @@ class Bridge(unittest.TestCase):
         stats = self.stop()
         self.assertEqual(stats['frames'],3)
         self.assertGreater(stats['replaced'],3)
+
+    def test_live_graphics_switch(self):
+        self.start()
+        self.wait('frame', generation=1, seq=1)
+        self.send('pause')
+        self.wait('state', paused=True)
+        self.send('seek', generation=2, seconds=3)
+        paused = self.wait('state', generation=2, paused=True, seeking=False)
+        self.assertGreaterEqual(paused['position'], 2.95)
+
+        self.send('credit', generation=1, seq=1)
+        self.wait('frame', generation=2, seq=2)
+
+        # Use the same 80x48 surface for all three presenters. A switch must
+        # repaint but still wait for the previous drawing's exact credit.
+        def switch(generation, **options):
+            self.send('resize', cols=80, rows=24, generation=generation, **options)
+            state = self.wait('state', generation=generation, paused=True)
+            self.assertEqual(state['position'], paused['position'])
+            self.send('credit', generation=generation, seq=generation-1)
+            self.no_frame()
+            self.send('credit', generation=generation-1, seq=generation-1)
+            return self.wait('frame', generation=generation, seq=generation)['data']
+
+        kitty = dict(kind='kitty', width=80, height=48, id=47)
+        frame = switch(3, graphics=kitty)
+        self.assertTrue(frame.startswith(b'\x1b_G'))
+        self.assertIn(b'i=47,p=1,s=80,v=48,c=80,r=24,', frame)
+        frame = switch(4, graphics=dict(kitty, kind='sixel'))
+        self.assertTrue(frame.startswith(b'\x1bP'))
+        self.assertEqual(switch(5).count('▀'.encode()), 1920)
+        self.send('pause')
+        self.wait('state', paused=False)
+        self.send('resize', cols=40, rows=12, generation=6, graphics=kitty)
+        self.send('credit', generation=5, seq=5)
+        self.assertIn(b'c=40,r=12,', self.wait('frame', generation=6, seq=6)['data'])
+        self.stop()
+
+    def test_large_graphics(self):
+        large = dict(kind='kitty', width=2**32-1, height=2**32-1, id=31)
+        self.start('still.png', graphics=large)
+        frame = self.wait('frame', generation=1)['data']
+        self.assertGreater(len(frame), 196704)
+        self.assertIn(b's=640', frame)
+        self.assertIn(b'v=384', frame)
+        self.send('resize', cols=80, rows=24, generation=2, graphics=dict(large, kind='sixel'))
+        self.send('credit', generation=1, seq=1)
+        self.assertIn(b'"1;1;640;384#', self.wait('frame', generation=2)['data'])
+        self.stop()
 
     def check_steps(self, filename, duration):
         self.assertAlmostEqual(self.start(filename)['duration'], duration, places=2)
@@ -270,6 +329,10 @@ class Bridge(unittest.TestCase):
         lines += [control('open',path=p,cols=80,rows=24,hwdec=True) for p in paths]
         for bad in [dict(workers=0),dict(cells=0),dict(fps=0),dict(fps=-1),dict(fps=.5),dict(hwdec=1),dict(hwdec='auto'),dict(hwdec=None)]:
             lines.append(control('open',path=str(fixtures/'silent.mp4'),cols=80,rows=24,**bad))
+        graphics = dict(kind='kitty', width=80, height=48, id=1)
+        for bad in [dict(kind='unknown'), dict(width=0), dict(height=0), dict(id=0), dict(extra=True)]:
+            lines.append(control('open', path=str(fixtures/'silent.mp4'), cols=80,
+                                 rows=24, graphics=dict(graphics, **bad)))
         lines.extend([b'bad\n',b'x'*16385+b'\n',b'{"op":"stop","v":2}\n',control('bogus')])
         for line in lines:
             with subprocess.Popen([helper], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:

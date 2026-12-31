@@ -41,7 +41,7 @@ vim.api.nvim_chan_send = function(channel, frame)
 end
 
 local media = require('media')
-media.setup({ helper = vim.env.MEDIA_HELPER, fps = tonumber(vim.env.MEDIA_RATE) })
+media.setup({ renderer = 'cell', helper = vim.env.MEDIA_HELPER, fps = tonumber(vim.env.MEDIA_RATE) })
 vim.schedule(function()
   event('editor', { vim.o.columns, vim.o.lines, vim.o.termguicolors })
   media.open(vim.env.MEDIA_FIXTURES .. '/still with spaces.jpg')

@@ -1,5 +1,6 @@
 local Helper = require('media.helper')
 local View = require('media.view')
+local graphics = require('media.graphics')
 local M = {}
 local active
 
@@ -29,12 +30,24 @@ local function change(s, request)
   s.helper:send(request)
 end
 
-local function resize(s)
+local function resize(s, renderer)
   if active ~= s or not s.view:owns_window() then return end
-  local cols, rows = s.view:resize()
-  if not s.helper or not s.helper.ready or (s.cols == cols and s.rows == rows) then return end
+  local cols, rows, spec, changed = s.view:resize(renderer)
+  if not s.helper or not s.helper.ready or (not changed and s.cols == cols and s.rows == rows) then return end
   s.cols, s.rows = cols, rows
-  change(s, { op = 'resize', cols = cols, rows = rows })
+  change(s, { op = 'resize', cols = cols, rows = rows, graphics = spec })
+end
+
+function M.renderer(mode)
+  local s = active
+  if not s then return end
+  s.mode = mode
+  if not s.graphics then return end
+  local request = {}
+  s.request = request
+  graphics.select(mode, s.view.image, s.view.group, function(kind)
+    if s.request == request then resize(s, kind) end
+  end)
 end
 
 local function frame(s, generation, seq, drawing)
@@ -78,7 +91,9 @@ local function launch(s, path, options)
       s.view:status(data)
       if data.event == 'ready' then
         s.still = data.still
+        s.graphics = data.graphics
         resize(s)
+        M.renderer(s.mode)
       end
     end,
   })
@@ -99,7 +114,7 @@ function M.open(path, config)
   path = vim.fn.fnamemodify(path, ':p')
   if vim.fn.executable(config.helper) ~= 1 then return report('missing helper ' .. config.helper) end
   M.close()
-  local s = { view = View.new(config.cells), generation = 1, last = 0 }
+  local s = { view = View.new(config.cells), generation = 1, last = 0, mode = config.renderer }
   active = s
   local ok, result = pcall(launch, s, path, config)
   if not ok then return close(s, tostring(result)) end

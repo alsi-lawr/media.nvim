@@ -7,10 +7,10 @@ valid at any time. A malformed command exits with an error.
 
 | op | Extra fields | Meaning |
 |---|---|---|
-| open | path, cols, rows, optional workers, fps, cells, hwdec | Absolute local regular file and requested viewport. Initial generation 1. |
+| open | path, cols, rows, optional workers, fps, cells, hwdec, graphics | Absolute local regular file and requested viewport. Initial generation 1. |
 | pause | | Toggle playback. |
 | seek | seconds, generation | Nonzero signed 32-bit relative offset. Rapid requests accumulate while a seek is in progress. |
-| resize | cols, rows, generation | Fit to a new viewport, including when paused. |
+| resize | cols, rows, generation, optional graphics | Fit to a new viewport, including when paused. |
 | step | direction, generation | Move 1% of the duration. Use -1 for back and 1 for forward. |
 | credit | generation, seq | Retire exactly one matching frame after submission or discard. |
 | stop | | Stop audio and exit. Stdin EOF and a closed output pipe also stop playback. |
@@ -21,13 +21,14 @@ Higher requests clamp at 4, 30 and 4,096 respectively. Increase generation
 on every step, seek or resize. Older or equal generations for these commands
 are ignored. Sequence numbers increase across generations, starting at 1.
 
-Stdout carries LF-delimited records of at most 196,704 bytes including LF.
+Stdout records end with LF. Cell records can use up to 196,704 bytes
+including LF. Native graphics records can use up to 2,097,152 bytes.
 Accumulate fragments and split coalesced lines. JSON records include
 `v: 1` and one of the following events.
 
 | event | Fields |
 |---|---|
-| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio, duration |
+| ready | generation, cols, rows, workers, fps, cells, hwdec_requested, hwdec, renderer, still, audio, duration, graphics |
 | state | generation, cols, rows, paused, ended, seeking, hwdec, position |
 | end | generation. Media ended and remains open for seeking. |
 | error | message. A partial frame or broken pipe may instead end with a nonzero exit and stderr diagnostic. |
@@ -47,8 +48,15 @@ renderer. `ready.hwdec_requested` reports `no` or `auto-copy`. The separate
 The helper refreshes this reading in state events about once per second
 while video plays, including when credit is withheld.
 
+When `ready.graphics` is true, a resize can select a native renderer.
+For example, send `"graphics":{"kind":"kitty","id":47,"width":640,"height":360}`.
+Use `kitty` or `sixel` with a positive 32-bit image ID and pixel dimensions.
+The helper caps width at 640 and height at 384. Omit `graphics` to select cells.
+The `ready.renderer` field describes libmpv's rendering API.
+
 Frame lines are `F <generation> <seq>\t<drawing>\n` with literal spaces,
-tab and LF. Only the drawing goes to the virtual terminal. Discard a
+tab and LF. Send cell drawings to the virtual terminal. Position native drawings
+at the viewer origin and send them to the host terminal. Discard a
 superseded generation but still acknowledge the exact pair once. Duplicate
 or mismatched credits have no effect. The helper waits for credit before
 converting the latest surface. It continues processing controls and libmpv
