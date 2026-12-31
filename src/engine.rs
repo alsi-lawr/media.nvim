@@ -1,6 +1,9 @@
 //! One client, a dedicated libmpv software renderer, and one replaceable frame.
 use libmpv2_sys::*;
 use std::ffi::{CStr, CString, c_void};
+use std::fs::File;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::ptr;
 use std::sync::{Arc, Mutex};
@@ -88,10 +91,36 @@ impl Client {
             return Err("mpv_create failed".into());
         }
         let client = Client(handle);
+        // Input is already open. Permit only self-contained formats, and
+        // no additional libavformat protocol opens, including local files.
+        let formats = "avi,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,png_pipe,jpeg_pipe,gif,apng,bmp_pipe,webp_pipe,ogg,mpeg,mpegts,flv";
+        let lavf = format!(
+            "protocol_whitelist=none,format_whitelist=%{}%{formats}",
+            formats.len()
+        );
         for (name, value) in [
             ("config", "no"),
             ("load-scripts", "no"),
             ("autoload-files", "no"),
+            ("access-references", "no"),
+            ("ordered-chapters", "no"),
+            ("ytdl", "no"),
+            ("load-auto-profiles", "no"),
+            ("load-commands", "no"),
+            ("load-console", "no"),
+            ("load-context-menu", "no"),
+            ("load-positioning", "no"),
+            ("load-select", "no"),
+            ("load-stats-overlay", "no"),
+            ("osc", "no"),
+            ("sub-auto", "no"),
+            ("audio-file-auto", "no"),
+            ("cover-art-auto", "no"),
+            ("sid", "no"),
+            ("demuxer", "+lavf"),
+            ("demuxer-lavf-o", &lavf),
+            ("demuxer-max-bytes", "8MiB"),
+            ("demuxer-max-back-bytes", "2MiB"),
             ("vo", "libmpv"),
             ("hwdec", "no"),
             ("vd-lavc-threads", &workers.to_string()),
@@ -280,6 +309,8 @@ pub enum Event {
 
 pub struct Engine {
     client: Client,
+    // fd:// borrows this descriptor through client teardown.
+    _file: File,
     shared: Arc<Mutex<Output>>,
     worker: Option<JoinHandle<()>>,
     seeking: bool,
@@ -297,7 +328,18 @@ impl Drop for Engine {
 
 impl Engine {
     pub fn open(path: &Path, size: Size, workers: u8, null_audio: bool) -> Result<Self> {
-        let path = path.to_str().ok_or("invalid UTF-8 path")?;
+        if !path.is_absolute() || !path.is_file() {
+            return Err("expected an absolute local regular file".into());
+        }
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open(path)
+            .map_err(|e| e.to_string())?;
+        if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+            return Err("not a regular file".into());
+        }
+        let input = format!("fd://{}", file.as_raw_fd());
         let client = Client::new(workers, null_audio)?;
         let renderer = Renderer::new(&client)?;
         let shared = Arc::new(Mutex::new(Output {
@@ -317,11 +359,12 @@ impl Engine {
             .map_err(|e| e.to_string())?;
         let engine = Self {
             client,
+            _file: file,
             shared,
             worker: Some(worker),
             seeking: false,
         };
-        engine.client.command(&["loadfile", path])?;
+        engine.client.command(&["loadfile", &input])?;
         Ok(engine)
     }
 
@@ -380,6 +423,11 @@ impl Engine {
             let event = unsafe { &*mpv_wait_event(self.client.0, 0.0) };
             match event.event_id {
                 mpv_event_id_MPV_EVENT_NONE => return Ok(None),
+                mpv_event_id_MPV_EVENT_FILE_LOADED => {
+                    if self.property(c"vid").as_deref().is_none_or(|id| id == "no") {
+                        return Err("input has no video or image track".into());
+                    }
+                }
                 mpv_event_id_MPV_EVENT_SEEK => self.seeking = false,
                 mpv_event_id_MPV_EVENT_PLAYBACK_RESTART if !self.seeking => {
                     let mut output = self.shared.lock().unwrap();

@@ -6,6 +6,9 @@ publish = false
 
 [dependencies]
 libmpv2-sys = "4.0.1"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [build-dependencies]
 pkg-config = "0.3"

@@ -1,0 +1,61 @@
+# media-nvim protocol v1
+
+Start one helper per file, with stdin/stdout pipes. Use UTF-8. Each input
+line is a JSON object with `v: 1` and `op`, terminated by LF. A line may
+contain up to 16,384 bytes before LF. Wait for ready after open. Stop is
+valid at any time. A malformed command exits with an error.
+
+| op | Extra fields | Meaning |
+|---|---|---|
+| open | path, cols, rows, optional workers, fps, cells | Absolute local regular file and requested viewport. Initial generation 1. |
+| pause | | Toggle playback. |
+| seek | seconds, generation | Nonzero signed 32-bit relative offset. Rapid requests accumulate while a seek is in progress. |
+| resize | cols, rows, generation | Fit to a new viewport, including when paused. |
+| credit | generation, seq | Retire exactly one matching frame after submission or discard. |
+| stop | | Stop audio and exit. Stdin EOF and a closed output pipe also stop playback. |
+
+Dimensions and limits are positive 32-bit integers. The helper defaults
+to 1 video decoder worker, 18 presentations per second and 1,920 cells.
+Higher requests clamp at 4, 30 and 4,096 respectively. Increase generation
+on every seek or resize. Older or equal generations for these commands
+are ignored. Sequence numbers increase across generations, starting at 1.
+
+Stdout carries LF-delimited records of at most 196,704 bytes including LF.
+Accumulate fragments and split coalesced lines. JSON records include
+`v: 1` and one of the following events.
+
+| event | Fields |
+|---|---|
+| ready | generation, cols, rows, workers, fps, cells, hwdec, renderer, still, audio |
+| state | generation, cols, rows, paused, ended, seeking |
+| end | generation. Media ended and remains open for seeking. |
+| error | message. A partial frame or broken pipe may instead end with a nonzero exit and stderr diagnostic. |
+
+Frame lines are `F <generation> <seq>\t<drawing>\n` with literal spaces,
+tab and LF. Only the drawing goes to the virtual terminal. Discard a
+superseded generation but still acknowledge the exact pair once. Duplicate
+or mismatched credits have no effect. The helper waits for credit before
+converting the latest surface. It continues processing controls and libmpv
+events while waiting. Acknowledgement measures submission only.
+
+The helper opens the file itself and passes a borrowed descriptor to
+libmpv. It uses only the libavformat demuxer with a format allowlist,
+disables nested protocol opens and turns off external file discovery,
+configuration and scripts. Support for video and still codecs depends on
+the installed system library.
+
+## Scripted check
+
+Use the [engine fixture setup](engine.md). Run the following with Linux
+and Python 3 from the repository root.
+
+```sh
+cargo build --release --locked
+python3 tests/bridge.py "${CARGO_TARGET_DIR:-target}/release/media-nvim" "$MEDIA_FIXTURES"
+```
+
+The test creates two playlists inside the fixture directory, sets
+`MEDIA_NVIM_NULL_AUDIO` for timed silent output and sets `MEDIA_NVIM_STATS`
+to emit one JSON diagnostics line on stderr at shutdown. Rendering time
+includes target-time waits. Updates count libmpv render requests, which
+can include repaints. Replacements count previously unconsumed surfaces.

@@ -1,0 +1,179 @@
+"""Run with python3 tests/bridge.py path/to/media-nvim path/to/fixtures."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import sys
+import time
+import unittest
+
+helper, fixtures = sys.argv[1], Path(sys.argv[2]).resolve()
+
+
+def control(op, **fields):
+    return json.dumps(dict(v=1, op=op, **fields)).encode() + b'\n'
+
+
+class Bridge(unittest.TestCase):
+    def setUp(self):
+        self.child = subprocess.Popen([helper], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+            env=dict(os.environ, MEDIA_NVIM_NULL_AUDIO='1', MEDIA_NVIM_STATS='1'))
+        self.pending = b''
+
+    def tearDown(self):
+        if self.child.poll() is None:
+            self.child.kill()
+        self.child.communicate(timeout=2)
+
+    def send(self, op, **fields):
+        self.child.stdin.write(control(op, **fields))
+
+    def record(self, timeout=3):
+        deadline = time.monotonic() + timeout
+        while b'\n' not in self.pending:
+            if not select.select([self.child.stdout], [], [], max(0, deadline-time.monotonic()))[0]:
+                raise TimeoutError(self.pending[:100])
+            chunk = os.read(self.child.stdout.fileno(), 4096)
+            if not chunk:
+                self.fail(self.child.stderr.read())
+            self.pending += chunk
+            self.assertLess(len(self.pending), 196704+4096)
+        line, self.pending = self.pending.split(b'\n', 1)
+        if line.startswith(b'F '):
+            header, data = line.split(b'\t')
+            _, generation, seq = header.split()
+            self.assertTrue(data.endswith(b'\x1b[?7h'))
+            return dict(event='frame',generation=int(generation),seq=int(seq),data=data)
+        event = json.loads(line)
+        self.assertEqual(event['v'],1)
+        self.assertNotEqual(event['event'], 'error', event)
+        return event
+
+    def wait(self, kind, **fields):
+        for _ in range(50):
+            event = self.record()
+            if event['event'] == kind and all(event[k] == v for k,v in fields.items()):
+                return event
+            self.assertNotEqual(event['event'],'frame',event['generation'])
+        self.fail('event not received')
+
+    def no_frame(self):
+        with self.assertRaises(TimeoutError):
+            while True:
+                self.assertNotEqual(self.record(.15)['event'], 'frame')
+
+    def start(self, file='sync.mkv', **limits):
+        line = control('open',path=str(fixtures/file),cols=80,rows=24,**limits)
+        self.child.stdin.write(line[:7])
+        self.child.stdin.write(line[7:])
+        return self.wait('ready')
+
+    def stop(self, eof=False):
+        start = time.monotonic()
+        if eof:
+            self.child.stdin.close()
+        else:
+            self.send('stop')
+        self.assertEqual(self.child.wait(timeout=2),0)
+        stats = json.loads(self.child.stderr.read())
+        print('shutdown ms',round((time.monotonic()-start)*1000,1),stats)
+        self.assertLessEqual(stats['peak_drawing_bytes'],196640)
+        return stats
+
+    def test_backpressure(self):
+        ready = self.start()
+        self.assertEqual((ready['fps'], ready['workers'], ready['cells']), (18,1,1920))
+        self.assertEqual((ready['renderer'],ready['hwdec'],ready['audio']),('sw','no','null'))
+        self.wait('frame',generation=1,seq=1)
+        time.sleep(.4)
+        self.send('pause')
+        self.wait('state',paused=True)
+        self.send('resize',cols=21,rows=11,generation=2)
+        self.wait('state',generation=2,paused=True)
+        self.send('credit',generation=2,seq=1)
+        self.no_frame()
+        self.child.stdin.write(control('credit',generation=1,seq=1)*2)
+        resized = self.wait('frame',generation=2,seq=2)
+        self.assertEqual(resized['data'].count('▀'.encode()),231)
+        self.send('credit',generation=1,seq=1)
+        self.child.stdin.write(b''.join(control('seek',generation=i,seconds=delta)
+            for i,delta in enumerate([2,2,-1,2],start=3)))
+        self.wait('state',generation=6,seeking=False)
+        self.send('resize',cols=5,rows=5,generation=4)
+        self.no_frame()
+        self.send('credit',generation=2,seq=2)
+        current = self.wait('frame',generation=6,seq=3)
+        self.assertNotEqual(current['data'],resized['data'])
+        self.send('pause')
+        self.wait('state',paused=False)
+        self.send('credit',generation=2,seq=2)
+        self.no_frame()
+        stats = self.stop()
+        self.assertEqual(stats['frames'],3)
+        self.assertGreater(stats['replaced'],3)
+
+    def test_limits_and_eof(self):
+        ready = self.start(workers=100,fps=120,cells=99999)
+        self.assertEqual((ready['fps'],ready['workers'],ready['cells']),(30,4,4096))
+        self.wait('frame')
+        self.send('resize',cols=999999,rows=999999,generation=2)
+        event = self.wait('state',generation=2)
+        self.assertEqual(event['cols']*event['rows'],4096)
+        self.send('credit',generation=1,seq=1)
+        self.wait('frame',generation=2)
+        self.assertEqual(self.stop(eof=True)['video_workers'],'4')
+
+    def test_media_end(self):
+        self.start('silent.mp4',fps=5,cells=200)
+        self.wait('frame')
+        self.wait('end')
+        self.send('seek',generation=2,seconds=-1)
+        self.wait('state',generation=2,seeking=False,ended=False)
+        self.send('credit',generation=1,seq=1)
+        self.wait('frame',generation=2)
+        self.stop()
+
+    def test_rate(self):
+        self.start(fps=6)
+        times = []
+        for seq in range(1, 6):
+            self.wait('frame',generation=1,seq=seq)
+            times.append(time.monotonic())
+            self.send('credit',generation=1,seq=seq)
+        self.assertGreater(times[-1] - times[0], .60)
+        self.stop()
+
+    def test_unread_stdout(self):
+        fcntl.fcntl(self.child.stdout,fcntl.F_SETPIPE_SZ,4096)
+        self.start()
+        time.sleep(.3)
+        self.stop(eof=True)
+
+    def test_closed_stdout(self):
+        self.assertTrue(self.start('still with spaces.jpg')['still'])
+        self.wait('frame')
+        self.child.stdout.close()
+        self.assertEqual(self.child.wait(timeout=2),0)
+
+    def test_bad_controls_and_files(self):
+        (fixtures/'local.m3u').write_text('#EXTM3U\n'+str(fixtures/'silent.mp4')+'\n')
+        (fixtures/'disguised.mp4').write_text('#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n'+str(fixtures/'silent.mp4')+'\n#EXT-X-ENDLIST\n')
+        paths = ['relative','https://example.invalid/a.mp4','/dev/null',str(fixtures)]
+        paths.extend(str(fixtures/p) for p in ['missing','corrupt.mp4','local.m3u','disguised.mp4'])
+        lines = [control('open',path=p,cols=80,rows=24) for p in paths]
+        for bad in [dict(workers=0),dict(cells=0),dict(fps=0),dict(fps=-1),dict(fps=.5)]:
+            lines.append(control('open',path=str(fixtures/'silent.mp4'),cols=80,rows=24,**bad))
+        lines.extend([b'bad\n',b'x'*16385+b'\n',b'{"op":"stop","v":2}\n',control('bogus')])
+        for line in lines:
+            with subprocess.Popen([helper], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                proc.stdin.write(line)
+                proc.stdin.flush()
+                self.assertEqual(proc.wait(timeout=3),1,line[:100])
+                self.assertEqual(json.loads(proc.stdout.read())['event'],'error')
+
+
+if __name__ == '__main__':
+    unittest.main(argv=sys.argv[:1],verbosity=2)
